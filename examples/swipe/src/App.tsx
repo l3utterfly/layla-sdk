@@ -1412,6 +1412,31 @@ export default function CharacterSwipeDeck() {
     else setDrag({ x: 0, y: 0 });
   };
 
+  /* keyboard: ← pass, → like (desktop) */
+  const decideRef = useRef(decide);
+  useEffect(() => {
+    decideRef.current = decide;
+  });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+      )
+        return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        void decideRef.current(e.key === "ArrowRight" ? "right" : "left");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const likeOpacity = drag.x / SWIPE_THRESHOLD;
   const nopeOpacity = -drag.x / SWIPE_THRESHOLD;
 
@@ -1426,29 +1451,97 @@ export default function CharacterSwipeDeck() {
   const topTransform = (() => {
     if (leaving) {
       const d = leaving === "right" ? 1 : -1;
-      return `translate(${d * 640}px, ${drag.y + 40}px) rotate(${d * 18}deg)`;
+      // fly far enough to clear the viewport on wide screens too
+      const exitX = Math.max(640, window.innerWidth);
+      return `translate(${d * exitX}px, ${drag.y + 40}px) rotate(${d * 18}deg)`;
     }
     return `translate(${drag.x}px, ${drag.y}px) rotate(${drag.x * 0.06}deg)`;
   })();
 
   return (
     <div
+      className="csd-page"
       style={{
-        minHeight: "100vh",
-        width: "100%",
         fontFamily: "'Hanken Grotesk', system-ui, sans-serif",
         color: T.ink,
         background: `radial-gradient(900px 600px at 15% -10%, rgba(242,85,61,0.16), transparent 60%),
                      radial-gradient(800px 600px at 95% 110%, rgba(226,161,60,0.18), transparent 55%),
                      ${T.paper}`,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        padding: "26px 16px 40px",
-        boxSizing: "border-box",
       }}
     >
       <style>{`
+        /* ---------- layout: phone first (single column) ---------- */
+        .csd-page {
+          --pad-x: 16px;
+          --deck-h: clamp(300px, calc(100dvh - 250px), 640px);
+          --deck-w: min(calc(100vw - 2 * var(--pad-x)), 400px, max(calc(var(--deck-h) * 0.66), 260px));
+          min-height: 100vh;
+          min-height: 100dvh;
+          width: 100%;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-areas: "header" "filter" "meter" "stage" "stats" "peek";
+          align-content: start;
+          justify-items: center;
+          text-align: center;
+          padding:
+            max(16px, env(safe-area-inset-top))
+            max(var(--pad-x), env(safe-area-inset-right))
+            max(24px, env(safe-area-inset-bottom))
+            max(var(--pad-x), env(safe-area-inset-left));
+          overflow-x: clip;
+        }
+        .csd-header { grid-area: header; margin-bottom: 12px; }
+        .csd-filter { grid-area: filter; margin-bottom: 12px; }
+        .csd-meter  { grid-area: meter;  margin-bottom: 14px; }
+        .csd-stage  { grid-area: stage; width: 100%; display: flex; flex-direction: column; align-items: center; }
+        .csd-stats  { grid-area: stats; margin-top: 14px; display: flex; flex-direction: column; gap: 4px; min-height: 34px; }
+        .csd-peek   { grid-area: peek;  margin-top: 12px; }
+        .csd-panel  { width: var(--deck-w); }
+        .csd-deck   { position: relative; width: var(--deck-w); height: var(--deck-h); }
+        .csd-controls { display: flex; align-items: center; gap: 18px; margin-top: 18px; }
+        .csd-hint { display: none; }
+        .csd-code { text-align: left; }
+        .csd-peek-box { max-height: 260px; }
+
+        /* ---------- wide screens & landscape: sidebar + stage ---------- */
+        @media (min-width: 880px), (min-width: 640px) and (orientation: landscape) {
+          .csd-page {
+            --pad-y: clamp(16px, 4dvh, 40px);
+            --deck-h: clamp(260px, calc(100dvh - 2 * var(--pad-y) - 96px), 700px);
+            --deck-w: min(440px, max(calc(var(--deck-h) * 0.62), 280px));
+            grid-template-columns: minmax(240px, 320px) auto;
+            grid-template-rows: 1fr repeat(5, auto) 1fr;
+            grid-template-areas:
+              ".      stage"
+              "header stage"
+              "filter stage"
+              "meter  stage"
+              "stats  stage"
+              "peek   stage"
+              ".      stage";
+            justify-content: center;
+            justify-items: stretch;
+            align-content: stretch;
+            column-gap: clamp(32px, 6vw, 96px);
+            text-align: left;
+            padding:
+              max(var(--pad-y), env(safe-area-inset-top))
+              max(24px, env(safe-area-inset-right))
+              max(var(--pad-y), env(safe-area-inset-bottom))
+              max(24px, env(safe-area-inset-left));
+          }
+          .csd-header { margin-bottom: 18px; }
+          .csd-filter { margin-bottom: 18px; }
+          .csd-meter  { margin-bottom: 4px; }
+          .csd-stage  { align-self: center; }
+          .csd-panel  { width: 100%; }
+          .csd-peek-box { max-height: min(36dvh, 340px); }
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .csd-hint { display: block; }
+        }
+
         .csd-clamp2 {
           display: -webkit-box;
           -webkit-line-clamp: 2;
@@ -1456,8 +1549,11 @@ export default function CharacterSwipeDeck() {
           overflow: hidden;
         }
         .csd-btn { transition: transform .14s ease, box-shadow .14s ease; }
-        .csd-btn:not(:disabled):hover { transform: translateY(-3px) scale(1.05); }
+        @media (hover: hover) {
+          .csd-btn:not(:disabled):hover { transform: translateY(-3px) scale(1.05); }
+        }
         .csd-btn:not(:disabled):active { transform: translateY(0) scale(0.96); }
+        .csd-btn:focus-visible { outline: 2px solid ${T.coral}; outline-offset: 3px; }
         @keyframes csd-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
         @keyframes csd-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
         @keyframes csd-bar { 0% { left: -40%; } 100% { left: 100%; } }
@@ -1469,11 +1565,8 @@ export default function CharacterSwipeDeck() {
 
       {/* Header */}
       <header
-        style={{
-          textAlign: "center",
-          marginBottom: 18,
-          animation: "csd-rise .5s ease both",
-        }}
+        className="csd-header"
+        style={{ animation: "csd-rise .5s ease both" }}
       >
         <div
           style={{
@@ -1491,13 +1584,12 @@ export default function CharacterSwipeDeck() {
       <div
         role="radiogroup"
         aria-label="Gender filter"
+        className="csd-panel csd-filter"
         style={{
-          width: "min(90vw, 372px)",
           display: "grid",
           gridTemplateColumns: "repeat(3, 1fr)",
           gap: 6,
           padding: 4,
-          marginBottom: 14,
           border: `1px solid ${T.line}`,
           borderRadius: 999,
           background: "rgba(255,253,248,0.56)",
@@ -1521,7 +1613,8 @@ export default function CharacterSwipeDeck() {
               disabled={isGenerating}
               onClick={() => setGenderFilter(value)}
               style={{
-                minHeight: 32,
+                minHeight: 34,
+                padding: "0 6px",
                 border: 0,
                 borderRadius: 999,
                 background: active ? T.ink : "transparent",
@@ -1543,11 +1636,8 @@ export default function CharacterSwipeDeck() {
 
       {/* Readiness meter (driven by the hidden taste model) */}
       <div
-        style={{
-          width: "min(90vw, 372px)",
-          marginBottom: 16,
-          animation: "csd-rise .55s .04s ease both",
-        }}
+        className="csd-panel csd-meter"
+        style={{ animation: "csd-rise .55s .04s ease both" }}
       >
         <div
           style={{
@@ -1583,12 +1673,12 @@ export default function CharacterSwipeDeck() {
         </div>
       </div>
 
-      {/* Deck */}
+      {/* Deck + controls (the right-hand column on wide screens) */}
+      <div className="csd-stage">
       <div
+        className="csd-deck"
         style={{
-          position: "relative",
-          width: "min(90vw, 372px)",
-          height: "min(74vh, 620px)",
+          textAlign: "center",
           animation: "csd-rise .55s .08s ease both",
         }}
       >
@@ -1642,13 +1732,8 @@ export default function CharacterSwipeDeck() {
 
       {/* Controls */}
       <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 18,
-          marginTop: 26,
-          animation: "csd-rise .6s .16s ease both",
-        }}
+        className="csd-controls"
+        style={{ animation: "csd-rise .6s .16s ease both" }}
       >
         <ActionButton
           onClick={() => decide("left")}
@@ -1678,20 +1763,18 @@ export default function CharacterSwipeDeck() {
           <HeartIcon />
         </ActionButton>
       </div>
+      </div>
 
       {/* Stats + background generation indicator */}
-      <div
-        style={{
-          marginTop: 16,
-          textAlign: "center",
-          display: "flex",
-          flexDirection: "column",
-          gap: 4,
-          minHeight: 34,
-        }}
-      >
+      <div className="csd-panel csd-stats">
         <p style={{ margin: 0, fontSize: 12.5, color: T.inkSoft }}>
           {liked.length} liked · {passed} passed
+        </p>
+        <p
+          className="csd-hint"
+          style={{ margin: 0, fontSize: 11.5, color: T.inkSoft, opacity: 0.8 }}
+        >
+          Drag a card, or press ← to pass and → to like.
         </p>
         <p
           style={{
@@ -1721,7 +1804,7 @@ export default function CharacterSwipeDeck() {
       </div>
 
       {/* Dev peek: the actual prompt the model just built (wire the API next) */}
-      <div style={{ width: "min(90vw, 372px)", marginTop: 14 }}>
+      <div className="csd-panel csd-peek">
         <button
           onClick={() => setShowPrompt((s) => !s)}
           style={{
@@ -1741,6 +1824,7 @@ export default function CharacterSwipeDeck() {
 
         {showPrompt && (
           <div
+            className="csd-code csd-peek-box"
             style={{
               marginTop: 10,
               background: "#231f1d",
@@ -1752,7 +1836,6 @@ export default function CharacterSwipeDeck() {
               fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace",
               whiteSpace: "pre-wrap",
               wordBreak: "break-word",
-              maxHeight: 260,
               overflow: "auto",
             }}
           >
@@ -1971,6 +2054,7 @@ const LoadingCard = ({
           </div>
 
           <div
+            className="csd-code"
             style={{
               flex: "1 1 auto",
               minHeight: 0,
