@@ -471,6 +471,7 @@ export interface LaylaMockOptions {
    * questions, `usage`). May be async. When omitted, the mock answers every
    * question undecided: `noul` 0.5, and even probabilities over each choice or
    * level, with the first choice and the middle score.
+   * If the handler throws or rejects, the call fails with its message.
    */
   makeDecision?: (
     request: LaylaApiMakeDecision['data'],
@@ -1729,15 +1730,22 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
       emitError('Error processing Layla API message: make_decision needs at least one question');
       return;
     }
-    const response = options.makeDecision
-      ? await options.makeDecision(data)
-      : {
-          model: decisionModelStatus.provider,
-          answers: Object.fromEntries(
-            Object.entries(questions).map(([name, question]) => [name, undecidedAnswer(question)]),
-          ),
-          usage: { input_tokens: 0, output_tokens: 0 },
-        };
+    let response: LaylaApiEvent_onMakeDecisionResponse['data'];
+    try {
+      response = options.makeDecision
+        ? await options.makeDecision(data)
+        : {
+            model: decisionModelStatus.provider,
+            answers: Object.fromEntries(
+              Object.entries(questions).map(([name, question]) => [name, undecidedAnswer(question)]),
+            ),
+            usage: { input_tokens: 0, output_tokens: 0 },
+          };
+    } catch (error) {
+      // A handler that throws fails the request, as the host does, instead of leaving it pending.
+      emitError(error instanceof Error ? error.message : String(error));
+      return;
+    }
     emit({ event: 'on_make_decision_response', data: response });
   }
 
