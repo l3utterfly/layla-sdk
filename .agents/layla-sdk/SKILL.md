@@ -1369,10 +1369,12 @@ as in the WebView.
 
 ### Script shape, output, and logs
 
-The host evaluates `task.js` as a **classic script**, not a module, so
-**top-level `await` is a syntax error** (it surfaces as `expecting ';'` at the
-first top-level `await`). To use `await`, wrap the async body in an async IIFE
-and let the returned promise be the completion value:
+`task.js` is a script, not a module. Older Layla builds evaluate it as a
+**classic script**, where **top-level `await` is a syntax error** (it surfaces
+as `expecting ';'` at the first top-level `await`); newer builds allow it. A task
+cannot tell in advance which build will run it, so wrap the async body in an
+async IIFE, which works on both, and let the returned promise be the completion
+value:
 
 ```js
 // Completion value — the returned promise resolves to the run's output.
@@ -1477,7 +1479,7 @@ the script.
 
 ```js
 // task.js — no imports; the host injects `layla` before this runs.
-// Wrap awaited work in an async IIFE: top-level `await` is a syntax error here.
+// Wrap awaited work in an async IIFE: older Layla builds reject top-level `await`.
 console.log('Digest task starting.');
 
 // Completion value — the returned promise resolves to the run's output.

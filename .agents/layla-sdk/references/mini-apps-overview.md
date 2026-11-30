@@ -96,9 +96,9 @@ lets the user trigger it manually and inspect each run's output and logs.
 
 `task.js` does not run in the WebView. The host evaluates it in an isolated
 QuickJS runtime with the SDK preinjected as a global `layla` instance, so the
-script calls `layla.*` immediately with no imports and no bundling. It runs as
-a classic script, so top-level `await` is a syntax error — wrap awaited work in
-an async IIFE. `console.*` output is buffered into the run's log, and the
+script calls `layla.*` immediately with no imports and no bundling. Older Layla
+builds run it as a classic script, where top-level `await` is a syntax error —
+wrap awaited work in an async IIFE, which works on every build. `console.*` output is buffered into the run's log, and the
 script's completion value (its last expression, awaited if it is a promise) is
 recorded as the run's output. `fetch` (http(s) only, bodies read whole) and
 `setTimeout` / `setInterval` are available, but pending timers do not keep the
