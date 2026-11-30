@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   LaylaSDK,
   LaylaAbortError,
+  LaylaError,
   type AceStepProgress,
   type AceStepRequest,
   type ChatCompletionMessageParam,
   type LaylaCharacter,
+  type LaylaDecisionAnswer,
+  type LaylaDecisionQuestion,
   type NeoDragonProgress,
   type NightmareMobileProgress,
 } from "../../../src/index";
@@ -135,6 +138,102 @@ function assert(cond: unknown, message: string): asserts cond {
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const truncate = (s: string, n = 80) =>
   s.length > n ? `${s.slice(0, n)}…` : s;
+
+/** Skip the calling check unless the host has a decision model that can answer now. */
+async function requireDecisionModel(
+  layla: LaylaSDK,
+  signal: AbortSignal,
+): Promise<void> {
+  const status = await layla.classifier.decision.getStatus({ signal });
+  if (!status.available) {
+    skip(`decision model "${status.provider}" is not installed on this host`);
+  }
+}
+
+/**
+ * Check System One answers against the questions they answer: one answer per
+ * question, of the question's type, with probabilities between 0 and 1 that add
+ * up to 1 over exactly the question's options. Returns what is wrong, if anything.
+ */
+function decisionAnswerProblems(
+  questions: Record<string, LaylaDecisionQuestion>,
+  answers: Record<string, LaylaDecisionAnswer>,
+): string[] {
+  const problems: string[] = [];
+  const unit = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
+  const checkProbabilities = (
+    name: string,
+    probabilities: Record<string, number>,
+    expectedKeys: string[],
+  ) => {
+    const keys = Object.keys(probabilities ?? {});
+    if (
+      keys.length !== expectedKeys.length ||
+      expectedKeys.some((key) => !keys.includes(key))
+    ) {
+      problems.push(
+        `${name}: probabilities keyed [${keys.join(", ")}], expected [${expectedKeys.join(", ")}]`,
+      );
+      return;
+    }
+    const values = Object.values(probabilities);
+    if (!values.every(unit)) {
+      problems.push(`${name}: a probability is outside 0..1`);
+    }
+    const sum = values.reduce((total, p) => total + p, 0);
+    if (Math.abs(sum - 1) > 0.02) {
+      problems.push(`${name}: probabilities add up to ${sum.toFixed(3)}, not 1`);
+    }
+  };
+
+  for (const [name, question] of Object.entries(questions)) {
+    const answer = answers?.[name];
+    if (!answer) {
+      problems.push(`${name}: no answer`);
+      continue;
+    }
+    if (answer.type !== question.type) {
+      problems.push(`${name}: answered as ${answer.type}, asked as ${question.type}`);
+      continue;
+    }
+    if (answer.type === "noul") {
+      if (!unit(answer.noul)) problems.push(`${name}: noul is ${answer.noul}, not 0..1`);
+      continue;
+    }
+    if (!unit(answer.confidence)) {
+      problems.push(`${name}: confidence is ${answer.confidence}, not 0..1`);
+    }
+    if (answer.type === "choice" && question.type === "choice") {
+      const options = Array.isArray(question.criteria)
+        ? question.criteria
+        : Object.keys(question.criteria);
+      if (!options.includes(answer.choice)) {
+        problems.push(`${name}: choice "${answer.choice}" is not one of the options`);
+      }
+      checkProbabilities(name, answer.probabilities, options);
+    } else if (answer.type === "score" && question.type === "score") {
+      const indexes = question.criteria.map((_, i) => String(i));
+      if (
+        typeof answer.score !== "number" ||
+        answer.score < 0 ||
+        answer.score > indexes.length - 1
+      ) {
+        problems.push(`${name}: score ${answer.score} is outside 0..${indexes.length - 1}`);
+      }
+      const legendKeys = Object.keys(answer.legend ?? {});
+      if (
+        legendKeys.length !== indexes.length ||
+        indexes.some((i) => typeof answer.legend[i] !== "string")
+      ) {
+        problems.push(`${name}: legend does not list every level by its index`);
+      }
+      checkProbabilities(name, answer.probabilities, indexes);
+    }
+  }
+  const extra = Object.keys(answers ?? {}).filter((name) => !(name in questions));
+  if (extra.length > 0) problems.push(`unasked answers: ${extra.join(", ")}`);
+  return problems;
+}
 
 /** Reject if `p` has not settled within `ms`, so a dead endpoint fails loudly. */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -755,8 +854,139 @@ const groups: Group[] = [
   {
     id: "classifier",
     title: "Classifier",
-    blurb: "Sentiment analysis.",
+    blurb: "Sentiment analysis and the decision model (System One questions).",
     checks: [
+      {
+        id: "classifier.decision.getStatus",
+        name: "decision.getStatus",
+        desc: "Reads which decision model would answer, whether it is installed, and its limits.",
+        weight: "safe",
+        run: async ({ layla, signal, log }) => {
+          const status = await layla.classifier.decision.getStatus({ signal });
+          log(JSON.stringify(status, null, 2));
+          assert(typeof status.available === "boolean", "available is not a boolean");
+          assert(typeof status.local === "boolean", "local is not a boolean");
+          assert(
+            typeof status.provider === "string" && status.provider.length > 0,
+            "provider is missing",
+          );
+          assert(
+            Number.isInteger(status.max_options) && status.max_options >= 2,
+            `max_options is ${status.max_options}; expected an integer of at least 2`,
+          );
+          assert(
+            Number.isInteger(status.max_input_tokens) && status.max_input_tokens > 0,
+            `max_input_tokens is ${status.max_input_tokens}; expected a positive integer`,
+          );
+          return `${status.provider} (${status.local ? "on-device" : "remote"}), ${
+            status.available ? "available" : "not installed"
+          }, ${status.max_options} options / ${status.max_input_tokens} tokens`;
+        },
+      },
+      {
+        id: "classifier.decision.make",
+        name: "decision.make (noul + choice + score)",
+        desc: "Asks one question of each type about one state and validates every answer's shape and probabilities.",
+        weight: "safe",
+        run: async ({ layla, signal, log }) => {
+          await requireDecisionModel(layla, signal);
+          const questions = {
+            billing: {
+              type: "noul",
+              instructions: "Is this message about billing?",
+            },
+            tone: {
+              type: "choice",
+              instructions: "What is the tone of this message?",
+              criteria: {
+                angry: "An upset or hostile message",
+                calm: "A neutral or polite message",
+              },
+            },
+            urgency: {
+              type: "score",
+              instructions: "How urgent is this message?",
+              criteria: [
+                "Can wait",
+                "Needs attention this week",
+                "Needs attention today",
+              ],
+            },
+          } satisfies Record<string, LaylaDecisionQuestion>;
+          const result = await layla.classifier.decision.make(
+            {
+              state:
+                "I was charged twice for my subscription this month. Please refund the extra charge.",
+              questions,
+            },
+            { signal },
+          );
+          log(JSON.stringify(result, null, 2));
+          assert(
+            typeof result.model === "string" && result.model.length > 0,
+            "response is missing model",
+          );
+          const problems = decisionAnswerProblems(questions, result.answers);
+          assert(problems.length === 0, problems.join("; "));
+          const { billing, tone, urgency } = result.answers;
+          return `billing=${billing.noul.toFixed(2)}, tone=${tone.choice}, urgency=${urgency.score.toFixed(2)} (${result.model})`;
+        },
+      },
+      {
+        id: "classifier.decision.makeListCriteria",
+        name: "decision.make (JSON state, option list)",
+        desc: "Sends the state as JSON and a choice whose options are a plain list of names.",
+        weight: "safe",
+        run: async ({ layla, signal, log }) => {
+          await requireDecisionModel(layla, signal);
+          const questions = {
+            topic: {
+              type: "choice",
+              instructions: "What is the user asking about?",
+              criteria: ["weather", "cooking", "travel"],
+            },
+          } satisfies Record<string, LaylaDecisionQuestion>;
+          const result = await layla.classifier.decision.make(
+            {
+              state: [
+                { name: "User", text: "Will it rain in Lisbon tomorrow?" },
+                { name: "Assistant", text: "Let me check the forecast." },
+              ],
+              questions,
+            },
+            { signal },
+          );
+          log(JSON.stringify(result, null, 2));
+          const problems = decisionAnswerProblems(questions, result.answers);
+          assert(problems.length === 0, problems.join("; "));
+          const { topic } = result.answers;
+          return `topic=${topic.choice} (confidence ${topic.confidence.toFixed(2)})`;
+        },
+      },
+      {
+        id: "classifier.decision.makeRejects",
+        name: "decision.make rejects a request with no questions",
+        desc: "A malformed request must reject with a LaylaError instead of hanging or resolving.",
+        weight: "safe",
+        run: async ({ layla, signal, log }) => {
+          try {
+            const result = await layla.classifier.decision.make(
+              { state: "anything", questions: {} },
+              { signal },
+            );
+            log(JSON.stringify(result, null, 2));
+          } catch (e) {
+            if (e instanceof LaylaAbortError) throw e;
+            assert(
+              e instanceof LaylaError,
+              `rejected with ${String(e)}, not a LaylaError`,
+            );
+            log(e.message);
+            return `rejected: ${truncate(e.message)}`;
+          }
+          throw new Error("resolved; expected a rejection for an empty questions object");
+        },
+      },
       {
         id: "classifier.getSentiment",
         name: "getSentiment",
@@ -1149,6 +1379,7 @@ ${reply}`);
             ["persona", layla.personas.get(null)],
             ["memories", layla.memories.list(cid, 0, 3)],
             ["sentiment", layla.classifier.getSentiment("great")],
+            ["decisionStatus", layla.classifier.decision.getStatus()],
             ["models", layla.images.getImageGenerationModels()],
             ["musicModels", layla.acestep.getModels()],
             ["context", layla.contextual.getExecutionContext()],

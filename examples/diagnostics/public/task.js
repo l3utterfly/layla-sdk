@@ -126,6 +126,35 @@ console.log('Diagnostics task.js starting.');
     return top ? `top=${top[0]} (${top[1]})` : 'no sentiment values returned';
   });
 
+  // --- Decision model (fast on-device classifier; answers without generating text) ---
+  let decisionAvailable = false;
+  await check('classifier.decision.getStatus', async () => {
+    const status = await layla.classifier.decision.getStatus();
+    decisionAvailable = status.available;
+    return `provider=${status.provider}, available=${status.available}, local=${status.local}, max_options=${status.max_options}, max_input_tokens=${status.max_input_tokens}`;
+  });
+
+  await check('classifier.decision.make', async () => {
+    if (!decisionAvailable) return 'skipped — no decision model installed';
+    const { model, answers } = await layla.classifier.decision.make({
+      state: 'I was charged twice for my subscription this month. Please refund the extra charge.',
+      questions: {
+        billing: { type: 'noul', instructions: 'Is this message about billing?' },
+        tone: {
+          type: 'choice',
+          instructions: 'What is the tone of this message?',
+          criteria: { angry: 'An upset or hostile message', calm: 'A neutral or polite message' },
+        },
+        urgency: {
+          type: 'score',
+          instructions: 'How urgent is this message?',
+          criteria: ['Can wait', 'Needs attention this week', 'Needs attention today'],
+        },
+      },
+    });
+    return `model=${model}, billing=${answers.billing.noul}, tone=${answers.tone.choice}, urgency=${answers.urgency.score}`;
+  });
+
   // --- Private database round-trip ---
   await check('db.executeSql', async () => {
     await layla.db.executeSql(

@@ -45,6 +45,28 @@ with unrelated system prompts. Each prompt requires a different marker word,
 which verifies that the host replaces the active system prompt between calls.
 Its log preserves both complete responses for debugging.
 
+## Decision model checks
+
+The **Classifier** group has four *safe* checks for `layla.classifier.decision`,
+all included in **Run all**:
+
+- **decision.getStatus** — validates the status shape and reports the provider,
+  whether it is installed, and its limits. It passes when no model is installed:
+  `available: false` is a valid answer.
+- **decision.make (noul + choice + score)** — asks one question of each type
+  about one state and checks every answer: its type, that probabilities lie
+  between 0 and 1 and add up to 1 over exactly the question's options, that the
+  choice is one of the options, and that the score and legend match the levels.
+- **decision.make (JSON state, option list)** — sends the state as JSON and a
+  choice whose `criteria` is a plain list of names.
+- **decision.make rejects a request with no questions** — a malformed request
+  must reject with a `LaylaError`.
+
+The two answering checks *skip* when `getStatus` reports no installed model.
+They validate shape only, not whether the answers are right: the full response
+is in each check's log. The browser mock answers every question undecided (even
+probabilities), which is enough to turn them green.
+
 ## Image tag dictionary checks
 
 The **Image tag dictionaries** group covers all seven `layla.images` tag APIs and
