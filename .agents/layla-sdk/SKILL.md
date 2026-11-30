@@ -105,6 +105,8 @@ await layla.characters.list();
 await layla.characters.getImage(characterId);
 await layla.characters.update(character);
 await layla.classifier.getSentiment('This is a happy message.');
+await layla.classifier.decision.getStatus();
+await layla.classifier.decision.make({ state, questions });
 await layla.images.generateImage(prompt, onProgress);
 await layla.images.getTagDictionaries();
 await layla.images.getTags(dictionaryFilename, { offset: 0, limit: 50 });
@@ -863,6 +865,82 @@ const sentiment: SentimentValues = await layla.classifier.getSentiment(
 
 This is useful for moderation, tone detection, UI reactions, or any feature that needs a lightweight emotional read on a message.
 
+## Decision Models
+
+Decision models are small, fast on-device models that answer questions about a
+text with a probability for every option, in a fraction of a second, without
+generating text. Use them for quick checks that would otherwise cost a full LLM
+call: should the character send a picture, is this worth remembering, which
+character should reply, which tool does the user want.
+
+`layla.classifier.decision.make(request)` takes TypeSafe's System One request
+(`POST /v1/systemone`, served by Jev, Kev, THX-01 and Laya) unchanged and
+resolves with its response, so code written for any of them works here. Check
+`getStatus()` first: `make()` rejects when no decision model is installed.
+
+```ts
+const status = await layla.classifier.decision.getStatus();
+// { available, provider, local, max_options, max_input_tokens }
+
+if (status.available) {
+  const { answers } = await layla.classifier.decision.make({
+    state: 'Alex: send me a selfie?\nLayla: *snaps a photo and sends it*',
+    questions: {
+      picture: {
+        type: 'choice',
+        instructions: 'What should Layla do now?',
+        criteria: {
+          send_picture: 'send or show Alex a photo, selfie or image',
+          keep_talking: 'just keep talking, no picture',
+        },
+      },
+      upset: { type: 'noul', instructions: 'Is Alex upset?' },
+      mood: {
+        type: 'score',
+        instructions: 'How is Alex feeling?',
+        criteria: ['very negative', 'negative', 'neutral', 'positive', 'very positive'],
+      },
+    },
+  });
+
+  answers.picture.choice; // 'send_picture'
+  answers.picture.probabilities; // { send_picture: 0.99, keep_talking: 0.01 }
+  answers.upset.noul; // probability of yes, 0..1
+  answers.mood.score; // expected level, 0-based and fractional
+}
+```
+
+Question types, as in System One:
+
+- `noul`: is the statement true? Optional `criteria: { true, false }` says what
+  each means. The answer is `{ noul }`, the probability of yes.
+- `choice`: which option fits? `criteria` maps each option name to what it means
+  (`null` for the name alone); a plain list of names also works. The answer has
+  `choice`, `confidence` and `probabilities` by name.
+- `score`: where on an ordered scale? `criteria` lists the levels, lowest first.
+  The answer has `score` (the expected level), `confidence`, `legend` and
+  `probabilities`, both keyed by level index (`"0"`, `"1"`, ...).
+
+`state`, `instructions` and descriptions may be strings or JSON. `model` is
+accepted and ignored: the host answers with its own model, named in the
+response's `model`. Image (`box`) questions are not supported. A request may ask
+up to 16 questions; each question may have up to `max_options` options.
+
+Phrasing that works:
+
+- Keep the state to what the question needs, usually the last exchange as
+  `Name: text` lines. The model reads at most `max_input_tokens` of question and
+  state together and drops the rest of the state from its end.
+- Say what each option means. A described choice beats a bare yes/no.
+- Describe every score level, lowest first.
+- Do not ask it to compare numbers or do arithmetic; work those out in code.
+
+For local testing, the browser mock reports an available `mock` model and
+answers every question undecided (even probabilities). Pass
+`decisionModelStatus` to `installLaylaMock(...)` to change the status (for
+example `{ available: false }`), and a `makeDecision` handler to return your
+own answers.
+
 ## Images
 
 Text tag dictionaries also live on `layla.images`. Discover filenames with
@@ -1469,7 +1547,8 @@ UI for the next launch.
 Prefer headless-friendly APIs: non-streaming chat completions, `layla.db`,
 `layla.memories`, `layla.chat.saveChatMessage`,
 `layla.chat.scheduleChatMessage`, `layla.utils.scheduleNotification`,
-`layla.classifier.getSentiment`, and `layla.characters`. Avoid UI- and
+`layla.classifier.getSentiment`, `layla.classifier.decision`, and
+`layla.characters`. Avoid UI- and
 device-interaction flows (TTS playback, speech-to-text, background audio, and
 `layla.cloud.login()`, which can put a sign-in prompt in front of the user) in a
 background task. Do not rely on

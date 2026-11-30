@@ -142,6 +142,11 @@ import LaylaSDK, {
   type GetScheduledNotificationsResult,
   type CancelScheduledNotificationResult,
   type SentimentValues,
+  type LaylaDecisionModelStatus,
+  type LaylaDecisionRequest,
+  type LaylaDecisionResponse,
+  type LaylaDecisionQuestion,
+  type LaylaDecisionAnswer,
   type TavernCardV2,
 } from '@layla-network/sdk';
 ```
@@ -1400,6 +1405,88 @@ const sentiment = await layla.classifier.getSentiment(
 
 console.log(sentiment);
 ```
+
+## `layla.classifier.decision.getStatus(options?)`
+
+Resolves with `LaylaDecisionModelStatus`: whether a decision model can answer
+now (`available`), which one (`provider`), whether it runs on the device
+(`local`), and its limits (`max_options` per question, `max_input_tokens` of
+question and state together).
+
+## `layla.classifier.decision.make(request, options?)`
+
+Decision models are small, fast on-device models that answer questions about a
+text with a probability for every option, in a fraction of a second, without
+generating text. Use them for quick checks that would otherwise cost a full LLM
+call: should the character send a picture, is this worth remembering, which
+character should reply, which tool does the user want.
+
+`layla.classifier.decision.make(request)` takes TypeSafe's System One request
+(`POST /v1/systemone`, served by Jev, Kev, THX-01 and Laya) unchanged and
+resolves with its response, so code written for any of them works here. Check
+`getStatus()` first: `make()` rejects when no decision model is installed.
+
+```ts
+const status = await layla.classifier.decision.getStatus();
+// { available, provider, local, max_options, max_input_tokens }
+
+if (status.available) {
+  const { answers } = await layla.classifier.decision.make({
+    state: 'Alex: send me a selfie?\nLayla: *snaps a photo and sends it*',
+    questions: {
+      picture: {
+        type: 'choice',
+        instructions: 'What should Layla do now?',
+        criteria: {
+          send_picture: 'send or show Alex a photo, selfie or image',
+          keep_talking: 'just keep talking, no picture',
+        },
+      },
+      upset: { type: 'noul', instructions: 'Is Alex upset?' },
+      mood: {
+        type: 'score',
+        instructions: 'How is Alex feeling?',
+        criteria: ['very negative', 'negative', 'neutral', 'positive', 'very positive'],
+      },
+    },
+  });
+
+  answers.picture.choice; // 'send_picture'
+  answers.picture.probabilities; // { send_picture: 0.99, keep_talking: 0.01 }
+  answers.upset.noul; // probability of yes, 0..1
+  answers.mood.score; // expected level, 0-based and fractional
+}
+```
+
+Question types, as in System One:
+
+- `noul`: is the statement true? Optional `criteria: { true, false }` says what
+  each means. The answer is `{ noul }`, the probability of yes.
+- `choice`: which option fits? `criteria` maps each option name to what it means
+  (`null` for the name alone); a plain list of names also works. The answer has
+  `choice`, `confidence` and `probabilities` by name.
+- `score`: where on an ordered scale? `criteria` lists the levels, lowest first.
+  The answer has `score` (the expected level), `confidence`, `legend` and
+  `probabilities`, both keyed by level index (`"0"`, `"1"`, ...).
+
+`state`, `instructions` and descriptions may be strings or JSON. `model` is
+accepted and ignored: the host answers with its own model, named in the
+response's `model`. Image (`box`) questions are not supported. A request may ask
+up to 16 questions; each question may have up to `max_options` options.
+
+Phrasing that works:
+
+- Keep the state to what the question needs, usually the last exchange as
+  `Name: text` lines. The model reads at most `max_input_tokens` of question and
+  state together and drops the rest of the state from its end.
+- Say what each option means. A described choice beats a bare yes/no.
+- Describe every score level, lowest first.
+- Do not ask it to compare numbers or do arithmetic; work those out in code.
+
+`make` is generic over the questions, so each answer is typed by its
+question's `type` (`LaylaDecisionAnswerFor`). It rejects with a `LaylaError`
+when no decision model is installed or a question is malformed, and with
+`LaylaAbortError` when aborted.
 
 ## `layla.characters.update(character, options?)`
 
@@ -2745,6 +2832,28 @@ handler is omitted, the mock answers with the simplest value the request's
 the first `enum` entry), serialized as JSON, or with a canned sentence echoing
 the message when no schema was sent. The mock does not keep chat history, so
 replies do not reflect earlier `chat.completions` requests.
+
+Answer decision-model requests:
+
+```ts
+installLaylaMock({
+  decisionModelStatus: { provider: 'thx01' },
+  makeDecision: ({ questions }) => ({
+    model: 'thx01',
+    answers: Object.fromEntries(
+      Object.keys(questions).map((name) => [name, { type: 'noul', noul: 0.9 }]),
+    ),
+    usage: { input_tokens: 0, output_tokens: 0 },
+  }),
+});
+```
+
+`decisionModelStatus` overrides fields of what `getStatus()` reports; with
+`available: false`, `make()` rejects as the host does when no decision model
+is installed. The `makeDecision` handler receives the System One request and
+returns its response; it may be async. When it is omitted, the mock answers
+every question undecided: `noul` 0.5, and even probabilities over each choice
+or level, with the first choice and the middle score.
 
 Customize video generation and drive progress through the same SDK path used by
 the native host:

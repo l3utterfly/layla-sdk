@@ -550,6 +550,68 @@ export interface LaylaApiGetSentiment {
 }
 
 /**
+ * Ask the host whether a decision model (a small, fast on-device model that answers questions about
+ * a text with a probability per option, without generating text) can answer now, and what it takes.
+ * The host should respond with an `on_get_decision_model_status_response` event.
+ */
+export interface LaylaApiGetDecisionModelStatus {
+  cmd: 'get_decision_model_status';
+  data: null;
+}
+
+/**
+ * Text in a decision request: a string, or JSON (an object or list) the model reads as text. Null
+ * where the API allows it means "none".
+ */
+export type LaylaDecisionText = string | Record<string, unknown> | unknown[] | null;
+
+/**
+ * One question for a decision model, in TypeSafe's System One format (the request body of
+ * `POST /v1/systemone`, which Jev, Kev, THX-01 and Laya all serve):
+ * - `noul`: is the statement true? `criteria` optionally says what `true` and `false` mean.
+ * - `choice`: which option fits? `criteria` maps each option name to what it means (null for the
+ *   name alone). A plain list of names is also accepted, as THX-01 and Laya accept it.
+ * - `score`: where on an ordered scale? `criteria` lists the levels, lowest first; a level's place
+ *   in the list is its score, from 0.
+ * `instructions` is the question itself. Image questions (`box`) are not supported.
+ */
+export type LaylaDecisionQuestion =
+  | {
+      type: 'noul';
+      instructions?: LaylaDecisionText;
+      criteria?: { true?: LaylaDecisionText; false?: LaylaDecisionText } | null;
+    }
+  | {
+      type: 'choice';
+      instructions?: LaylaDecisionText;
+      criteria: Record<string, LaylaDecisionText> | string[];
+    }
+  | {
+      type: 'score';
+      instructions?: LaylaDecisionText;
+      criteria: LaylaDecisionText[];
+    };
+
+/**
+ * Ask the host's decision model one or more questions about one `state` (a conversation as
+ * "Name: text" lines, a document, or any JSON), keyed by names of the caller's choosing. The body is
+ * TypeSafe's System One request (`POST /v1/systemone`), so a request written for Jev, Kev, THX-01 or
+ * Laya works unchanged; `model` is accepted and ignored, since the host picks its own. The host
+ * should respond with an `on_make_decision_response` event, or `on_error` when no decision model is
+ * installed or a question is malformed (check `get_decision_model_status` first). The model reads at
+ * most `max_input_tokens` of question and state together and drops the rest of the state from its
+ * end, so keep the state to what the questions need.
+ */
+export interface LaylaApiMakeDecision {
+  cmd: 'make_decision';
+  data: {
+    model?: string | null;
+    state: string | Record<string, unknown> | unknown[];
+    questions: Record<string, LaylaDecisionQuestion>;
+  };
+}
+
+/**
  * Ask the host for the chat sessions associated with a specific character ID.
  * The host should respond with an `on_get_chat_sessions_response` event containing an array of chat sessions, including the session ID, last message timestamp, and the last message content
  */
@@ -1225,6 +1287,8 @@ export type BaseApiRequest =
   | LaylaApiUpdateCharacter
   | LaylaApiGetChatHistory
   | LaylaApiGetSentiment
+  | LaylaApiGetDecisionModelStatus
+  | LaylaApiMakeDecision
   | LaylaApiGetChatSessions
   | LaylaApiSaveChatMessage
   | LaylaApiSaveFile
@@ -1406,6 +1470,59 @@ export interface LaylaApiEvent_onGetSentimentResponse {
   event: 'on_get_sentiment_response';
   data: {
     sentiment_values: SentimentValues;
+  };
+}
+
+/**
+ * The decision model the host would answer with, for a `get_decision_model_status` request.
+ */
+export interface LaylaApiEvent_onGetDecisionModelStatusResponse {
+  event: 'on_get_decision_model_status_response';
+  data: {
+    available: boolean; // whether it can answer now (e.g. its files are installed)
+    provider: string; // which model answers, e.g. "thx01"
+    local: boolean; // runs on the device; false means the text leaves it
+    max_options: number; // most options or levels one question may have
+    max_input_tokens: number; // most tokens it reads, question, options and text together
+  };
+}
+
+/**
+ * One answer from a decision model, in TypeSafe's System One format. Probabilities are between 0
+ * and 1 and add up to 1 over a question's options. `confidence` (0 to 1) is 1 minus the normalised
+ * entropy of those probabilities: 1 when one option has all of it, 0 when they are even.
+ * - `noul`: `noul`, the probability that the statement holds.
+ * - `choice`: the most probable `choice`, and a probability per option name.
+ * - `score`: `score`, the expected level (0-based, fractional); `legend`, each level's text by its
+ *   index; and a probability per level, keyed by the same index ("0", "1", ...).
+ */
+export type LaylaDecisionAnswer =
+  | { type: 'noul'; noul: number }
+  | {
+      type: 'choice';
+      choice: string;
+      confidence: number;
+      probabilities: Record<string, number>;
+    }
+  | {
+      type: 'score';
+      score: number;
+      confidence: number;
+      legend: Record<string, string>;
+      probabilities: Record<string, number>;
+    };
+
+/**
+ * The answers to a `make_decision` request, keyed by the names the questions were asked under: the
+ * response body of TypeSafe's System One API. `usage` is there for compatibility; the host does not
+ * count tokens, so both counts are 0.
+ */
+export interface LaylaApiEvent_onMakeDecisionResponse {
+  event: 'on_make_decision_response';
+  data: {
+    model: string; // which model answered, e.g. "thx01"
+    answers: Record<string, LaylaDecisionAnswer>;
+    usage: { input_tokens: number; output_tokens: number };
   };
 }
 
@@ -2024,6 +2141,8 @@ export type BaseApiEvent =
   | LaylaApiEvent_onUpdateCharacterResponse
   | LaylaApiEvent_onGetChatHistoryResponse
   | LaylaApiEvent_onGetSentimentResponse
+  | LaylaApiEvent_onGetDecisionModelStatusResponse
+  | LaylaApiEvent_onMakeDecisionResponse
   | LaylaApiEvent_onGetChatSessionsResponse
   | LaylaApiEvent_onSaveChatMessageResponse
   | LaylaApiEvent_onSaveFileResponse

@@ -31,6 +31,9 @@ export type {
   TavernCardV2,
   TavernCharacterBook,
   SentimentValues,
+  LaylaDecisionText,
+  LaylaDecisionQuestion,
+  LaylaDecisionAnswer,
 
   // command types
   LaylaApiSendMessage,
@@ -51,6 +54,8 @@ export type {
   LaylaApiUpdateCharacter,
   LaylaApiGetChatHistory,
   LaylaApiGetSentiment,
+  LaylaApiGetDecisionModelStatus,
+  LaylaApiMakeDecision,
   LaylaApiGetChatSessions,
   LaylaApiSaveChatMessage,
   LaylaApiScheduledChatMessage,
@@ -122,6 +127,8 @@ export type {
   LaylaApiEvent_onGetScheduledNotificationsResponse,
   LaylaApiEvent_onCancelScheduledNotificationResponse,
   LaylaApiEvent_onGetSentimentResponse,
+  LaylaApiEvent_onGetDecisionModelStatusResponse,
+  LaylaApiEvent_onMakeDecisionResponse,
   LaylaApiEvent_onSaveFileResponse,
   LaylaApiEvent_onReadFileResponse,
   LaylaApiEvent_onGetMemoriesResponse,
@@ -266,6 +273,15 @@ export type {
   GetScheduledNotificationsResult,
   CancelScheduledNotificationResult,
 } from './resources/utils';
+
+// Decision model surface (`layla.classifier.decision`).
+export { Decision } from './resources/decision';
+export type {
+  LaylaDecisionAnswerFor,
+  LaylaDecisionModelStatus,
+  LaylaDecisionRequest,
+  LaylaDecisionResponse,
+} from './resources/decision';
 
 // Memory resource surface.
 export { Memories } from './resources/memories';

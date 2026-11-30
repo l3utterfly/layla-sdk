@@ -41,6 +41,10 @@ import type {
   LaylaApiEvent_onNightmareMobileGetModelsResponse,
   LaylaApiEvent_onNightmareMobileGenerateVideoResponse,
   LaylaApiSendOutOfBandMessage,
+  LaylaApiEvent_onGetDecisionModelStatusResponse,
+  LaylaApiEvent_onMakeDecisionResponse,
+  LaylaApiMakeDecision,
+  LaylaDecisionAnswer,
   LaylaApiAceStepGetModelsResponse,
   LaylaApiEvent_onAceStepGenerateResponse,
   LaylaApiEvent_onAceStepLmResponse,
@@ -454,6 +458,25 @@ export interface LaylaMockOptions {
     request: LaylaApiAceStepVae['data'],
     reportProgress: (progress: MockAceStepGenerateProgress) => void,
   ) => MockAceStepVaeResult | Promise<MockAceStepVaeResult>;
+  /**
+   * What `classifier.decision.getStatus()` reports. Fields left out keep their
+   * defaults: an available, on-device `mock` model taking 24 options and 1024
+   * input tokens. With `available: false`, `classifier.decision.make()` fails as
+   * the host does when no decision model is installed.
+   */
+  decisionModelStatus?: Partial<LaylaApiEvent_onGetDecisionModelStatusResponse['data']>;
+  /**
+   * Answer `classifier.decision.make(request)` calls. Receives the System One
+   * request and returns its response (`model`, `answers` keyed like the
+   * questions, `usage`). May be async. When omitted, the mock answers every
+   * question undecided: `noul` 0.5, and even probabilities over each choice or
+   * level, with the first choice and the middle score.
+   */
+  makeDecision?: (
+    request: LaylaApiMakeDecision['data'],
+  ) =>
+    | LaylaApiEvent_onMakeDecisionResponse['data']
+    | Promise<LaylaApiEvent_onMakeDecisionResponse['data']>;
   /**
    * Fully replace the built-in background-audio simulation. The factory is
    * called once with an {@link LaylaMockBackgroundAudioEmitter} and returns a
@@ -1641,6 +1664,83 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
     });
   }
 
+  const decisionModelStatus: LaylaApiEvent_onGetDecisionModelStatusResponse['data'] = {
+    available: true,
+    provider: 'mock',
+    local: true,
+    max_options: 24,
+    max_input_tokens: 1024,
+    ...options.decisionModelStatus,
+  };
+
+  async function handleGetDecisionModelStatus(): Promise<void> {
+    await delay(latencyMs);
+    if (shouldError()) {
+      emitError('Simulated decision model status error');
+      return;
+    }
+    emit({ event: 'on_get_decision_model_status_response', data: { ...decisionModelStatus } });
+  }
+
+  /** The mock's own answer to a question: undecided, evenly spread over its options. */
+  function undecidedAnswer(
+    question: LaylaApiMakeDecision['data']['questions'][string],
+  ): LaylaDecisionAnswer {
+    const text = (value: unknown) =>
+      value === null || value === undefined
+        ? ''
+        : typeof value === 'string'
+          ? value
+          : JSON.stringify(value);
+    if (question.type === 'noul') return { type: 'noul', noul: 0.5 };
+    if (question.type === 'choice') {
+      const names = Array.isArray(question.criteria)
+        ? question.criteria
+        : Object.keys(question.criteria ?? {});
+      return {
+        type: 'choice',
+        choice: names[0] ?? '',
+        confidence: 0,
+        probabilities: Object.fromEntries(names.map((name) => [name, 1 / names.length])),
+      };
+    }
+    const levels = (question.criteria ?? []).map(text);
+    return {
+      type: 'score',
+      score: (levels.length - 1) / 2,
+      confidence: 0,
+      legend: Object.fromEntries(levels.map((level, i) => [String(i), level])),
+      probabilities: Object.fromEntries(levels.map((_, i) => [String(i), 1 / levels.length])),
+    };
+  }
+
+  async function handleMakeDecision(data: LaylaApiMakeDecision['data']): Promise<void> {
+    await delay(latencyMs);
+    if (shouldError()) {
+      emitError('Simulated decision error');
+      return;
+    }
+    if (!decisionModelStatus.available) {
+      emitError('Error processing Layla API message: the decision model is not installed');
+      return;
+    }
+    const questions = data?.questions ?? {};
+    if (Object.keys(questions).length === 0) {
+      emitError('Error processing Layla API message: make_decision needs at least one question');
+      return;
+    }
+    const response = options.makeDecision
+      ? await options.makeDecision(data)
+      : {
+          model: decisionModelStatus.provider,
+          answers: Object.fromEntries(
+            Object.entries(questions).map(([name, question]) => [name, undecidedAnswer(question)]),
+          ),
+          usage: { input_tokens: 0, output_tokens: 0 },
+        };
+    emit({ event: 'on_make_decision_response', data: response });
+  }
+
   async function handleGetSentiment(_: { text: string }): Promise<void> {
     await delay(latencyMs);
     if (shouldError()) {
@@ -2708,6 +2808,12 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
           break;
         case 'get_sentiment':
           void handleGetSentiment(msg.data);
+          break;
+        case 'get_decision_model_status':
+          void handleGetDecisionModelStatus();
+          break;
+        case 'make_decision':
+          void handleMakeDecision(msg.data);
           break;
         case 'get_chat_sessions':
           void handleGetChatSessions(msg.data);
