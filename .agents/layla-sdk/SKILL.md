@@ -594,6 +594,8 @@ const updatedId = await layla.characters.update({
 
 If the host creates a new character, the returned id may differ from the requested id.
 
+Images go in `character.data.data.extensions` as base64 data URIs with their prefix, each setting only its own image: `image` the portrait, `background_image` the background, and `chat_background_image` the chat background. An image left out keeps the stored one, and where a character has no background, Layla shows the portrait.
+
 ## Personas
 
 Use `layla.personas.get(characterId?, options?)` to fetch the default persona

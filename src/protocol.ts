@@ -163,7 +163,9 @@ export type LaylaTavernCardExtensions = {
   sillytavern_preset_filename?: string; // The filename of the preset character card in SillyTavern.
   impression?: string; // The character's stored impression of the persona, injected into the prompt.
   disable_ltm_auto_collect?: boolean; // Whether automatic long-term memory collection is disabled for this character.
-  image?: string; // Base64-encoded character image (data URI, e.g. "data:image/png;base64,...").
+  image?: string; // Base64-encoded character portrait (data URI, e.g. "data:image/png;base64,...").
+  background_image?: string; // Base64-encoded character background (data URI). Sets only the background.
+  chat_background_image?: string; // Base64-encoded chat background (data URI). Sets only the chat background.
   imageUrl?: string; // Remote URL to download the character image from.
 }
 
@@ -508,7 +510,9 @@ export interface LaylaApiImageGenTagSearchTags {
 /**
  * Ask the host to update a character's data. The host should update the character identified by `character_id` with the provided `character_data`.
  * If the character ID does not exist, the host will create a new character.
- * You can include an "image" field in character_data.data.extensions to update the character's image. The "image" field should contain the new image data encoded in base64 (including the data URI prefix).
+ * Images go in character_data.data.extensions as base64 data URIs (including the data URI prefix), each updating only its own field:
+ * "image" sets the portrait, "background_image" the background and "chat_background_image" the chat background.
+ * An image left out keeps the character's stored one; the app shows the portrait where no background is set.
  * The host should respond with an `on_update_character_response` event containing the updated character id after the update is applied.
  */
 export interface LaylaApiUpdateCharacter {

@@ -1418,7 +1418,15 @@ const updatedId = await layla.characters.update({
 });
 ```
 
-To include an image when updating a character, store a base64-encoded image URI in `character.data.data.extensions.image`. Include the data URI prefix, such as `data:image/png;base64,`.
+To include images when updating a character, store base64-encoded image URIs in `character.data.data.extensions`. Include the data URI prefix, such as `data:image/png;base64,`. Each field sets only its own image:
+
+| Extension | Sets |
+| --- | --- |
+| `image` | The character's portrait |
+| `background_image` | The character's background |
+| `chat_background_image` | The chat background |
+
+An image you leave out keeps the character's stored one. Where a character has no background or chat background, Layla shows the portrait, so a new character only needs `image`.
 
 ```ts
 const updatedId = await layla.characters.update({

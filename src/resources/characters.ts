@@ -65,6 +65,10 @@ export class Characters {
 
   /**
    * Ask the native host to update a character's data. Resolves once the update is successful, with the character ID. Rejects on error/abort.
+   *
+   * Images go in `char.data.data.extensions` as base64 data URIs, each setting only its own image:
+   * `image` the portrait, `background_image` the background, `chat_background_image` the chat
+   * background. An image left out keeps the stored one.
    */
   update(char: LaylaCharacter, options: RequestOptions = {}): Promise<string> {
     return oneShot<string>(
