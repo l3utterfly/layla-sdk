@@ -396,6 +396,7 @@ The SDK talks to whatever Layla app it finds itself in, and takes the richest ro
 | Setting a character's background or chat background on its own (`background_image`, `chat_background_image` extensions) | A Layla host build that maps each image extension to its own field. Older builds ignore those two and set the portrait and both backgrounds from `image` |
 | Decision models (`layla.classifier.decision`) | A Layla host build implementing `get_decision_model_status` and `make_decision`, with a decision model installed (the Decision Models mini-app), and an SDK release exposing `layla.classifier.decision` |
 | Unloading models (`layla.utils.unloadModel`) | A Layla host build implementing `unload_model`, and an SDK release exposing `layla.utils.unloadModel`. Older builds reject the call |
+| Deleting memories (`layla.memories.delete`) | A Layla host build implementing `delete_memories`, and an SDK release exposing `layla.memories.delete`. Older builds reject the call |
 | Everything else — chat, streaming, one image per message, characters, memories, TTS, images, music, database, files | Any supported Layla version |
 
 Call sites are identical on both paths: the SDK reads the host version itself and routes accordingly. On an older host the request is translated into Layla's narrower native protocol, and anything it cannot carry — `tools` among it — is dropped with a `console.warn` rather than rejected. A mini-app that depends on tool calling should check the host version before offering the feature:
@@ -438,7 +439,7 @@ Each release contains:
 ## Learn More
 
 - Read the [mini-apps overview](.agents/layla-sdk/references/mini-apps-overview.md) to understand app packaging, metadata, and the Layla WebView runtime.
-- Read the [SDK API reference](.agents/layla-sdk/references/sdk-api.md) for imports, contextual execution state, chat events, and out-of-band messages, chat completions, streaming, tool calling, inference engine selection, chat sessions, session history, message saves, scheduled chat messages and mini-app notifications, memory list/top/save APIs, personas, TTS playback and audio-file generation, speech-to-text microphone input and events, background audio controls and events, characters, image generation, still-image-to-video generation, music generation and the raw Ace-Step passes, a private per-mini-app sqlite database, file utilities, Layla Cloud sign-in, abort handling, and errors.
+- Read the [SDK API reference](.agents/layla-sdk/references/sdk-api.md) for imports, contextual execution state, chat events, and out-of-band messages, chat completions, streaming, tool calling, inference engine selection, chat sessions, session history, message saves, scheduled chat messages and mini-app notifications, memory list/top/save/delete APIs, personas, TTS playback and audio-file generation, speech-to-text microphone input and events, background audio controls and events, characters, image generation, still-image-to-video generation, music generation and the raw Ace-Step passes, a private per-mini-app sqlite database, file utilities, Layla Cloud sign-in, abort handling, and errors.
 - Browse the [examples guide](examples/ReadMe.md) to choose a starting mini-app.
 
 ## Layla App

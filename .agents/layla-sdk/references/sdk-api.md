@@ -60,6 +60,7 @@ import LaylaSDK, {
   type LaylaApiGetMemories,
   type LaylaApiGetTopMemories,
   type LaylaApiCreateOrUpdateMemories,
+  type LaylaApiDeleteMemories,
   type LaylaApiGetPersona,
   type LaylaApiGetTTSVoices,
   type LaylaApiGenerateVoice,
@@ -87,6 +88,7 @@ import LaylaSDK, {
   type LaylaApiEvent_onGetMemoriesResponse,
   type LaylaApiEvent_onGetTopMemoriesResponse,
   type LaylaApiEvent_onCreateOrUpdateMemoriesResponse,
+  type LaylaApiEvent_onDeleteMemoriesResponse,
   type LaylaApiEvent_onGetPersonaResponse,
   type LaylaApiEvent_onGetTTSVoicesResponse,
   type LaylaApiEvent_onGetInferenceEnginesResponse,
@@ -1001,6 +1003,29 @@ const savedMemories = await layla.memories.createOrUpdate(memories, {
   signal: controller.signal,
 });
 ```
+
+## `layla.memories.delete(ids, options?)`
+
+Deletes memories by id, together with their long-term memory embeddings, so
+they no longer come back from `list`, `getTopMemories` or the character's
+long-term memory recall. Resolves with the ids that matched a memory and were
+deleted, in request order with duplicates removed. Ids that match no memory are
+left out of the result rather than rejected, so deleting a memory twice is not
+an error. Rejects when `ids` is not an array of positive integers, on abort, or
+on a Layla build that predates the `delete_memories` command.
+
+```ts
+const memories = await layla.memories.list(character.id);
+const stale = memories.filter((memory) => memory.timestamp < cutoff);
+
+const deletedIds = await layla.memories.delete(stale.map((memory) => memory.id));
+
+await layla.memories.delete([memoryId], { signal: controller.signal });
+```
+
+Wire contract: the SDK sends `{ cmd: 'delete_memories', data: { ids } }` and the
+host answers with `{ event: 'on_delete_memories_response', data: { ids } }`
+listing the deleted ids, or `on_error`.
 
 ## `layla.personas.get(characterId?, options?)`
 
@@ -3124,6 +3149,8 @@ const topMemories = await layla.memories.getTopMemories('mock-aria', 3);
 When `memories` is omitted, the mock supplies a small memory set per default
 character. The top-memories mock response filters those same memories by
 character and returns the newest entries up to the requested limit.
+`layla.memories.delete(ids)` removes matching entries from that same set, so
+later `list()` and `getTopMemories()` calls no longer return them.
 
 Customize mock personas:
 

@@ -2167,6 +2167,32 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
     });
   }
 
+  async function handleDeleteMemories(data: { ids: number[] }): Promise<void> {
+    await delay(latencyMs);
+    if (shouldError()) {
+      emitError('Simulated delete memories error');
+      return;
+    }
+
+    const ids = data?.ids;
+    if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id) && id > 0)) {
+      emitError(
+        'delete_memories expects `ids` to be an array of positive integer memory ids',
+      );
+      return;
+    }
+
+    const deleted: number[] = [];
+    for (const id of new Set(ids)) {
+      const index = memories.findIndex((entry) => entry.id === id);
+      if (index < 0) continue;
+      memories.splice(index, 1);
+      deleted.push(id);
+    }
+
+    emit({ event: 'on_delete_memories_response', data: { ids: deleted } });
+  }
+
   async function handleGetPersona(data: {
     character_id: string | null;
   }): Promise<void> {
@@ -2877,6 +2903,9 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
           break;
         case 'create_or_update_memories':
           void handleCreateOrUpdateMemories(msg.data);
+          break;
+        case 'delete_memories':
+          void handleDeleteMemories(msg.data);
           break;
         case 'get_persona':
           void handleGetPersona(msg.data);

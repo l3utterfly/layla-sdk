@@ -139,6 +139,7 @@ await layla.utils.cancelScheduledNotification(notificationId);
 await layla.memories.list(characterId);
 await layla.memories.getTopMemories(characterId);
 await layla.memories.createOrUpdate(memories);
+await layla.memories.delete(memoryIds);
 await layla.personas.get(characterId);
 await layla.tts.getVoices();
 await layla.tts.generateVoice(ttsVoiceId, text);
@@ -561,6 +562,15 @@ const savedMemories = await layla.memories.createOrUpdate([
     knowledgeGraphJSON: null,
   },
 ]);
+```
+
+Use `layla.memories.delete(ids, options?)` to delete memories by id, together
+with their long-term memory embeddings. It resolves with the ids that matched a
+memory and were deleted; ids that match none are left out rather than rejected,
+so deleting twice is safe. Older Layla builds reject the call.
+
+```ts
+const deletedIds: number[] = await layla.memories.delete([memory.id]);
 ```
 
 ## Characters

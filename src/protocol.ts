@@ -718,6 +718,18 @@ export interface LaylaApiCreateOrUpdateMemories {
 }
 
 /**
+ * Ask the host to delete memories by id, together with their long-term memory embeddings.
+ * Ids that match no memory are ignored, so deleting a memory twice is not an error.
+ * The host should respond with an `on_delete_memories_response` event listing the ids it deleted.
+ */
+export interface LaylaApiDeleteMemories {
+  cmd: 'delete_memories';
+  data: {
+    ids: number[]; // the ids of the memories to delete
+  };
+}
+
+/**
  * Ask the host to schedule a chat message to be sent at a specific timestamp (in the future).
  * The host should store the scheduled message and send it at the specified time for the given character and optional session.
  * The host should respond with an `on_scheduled_chat_message` event containing the scheduled chat message details, including the id, character_id, session_id, timestamp, and message content.
@@ -1310,6 +1322,7 @@ export type BaseApiRequest =
   | LaylaApiGetMemories
   | LaylaApiGetTopMemories
   | LaylaApiCreateOrUpdateMemories
+  | LaylaApiDeleteMemories
   | LaylaApiScheduledChatMessage
   | LaylaApiCancelScheduledChatMessage
   | LaylaApiGetScheduledChatMessages
@@ -1628,6 +1641,16 @@ export interface LaylaApiEvent_onGetTopMemoriesResponse {
   data: {
     character_id: string;
     memories: LaylaMemory[]; // the top memories returned by the host based on its heuristic, in reverse chronological order (newest to oldest) and including the content, timestamp, and any additional metadata
+  };
+}
+
+/**
+ * The response for a `delete_memories` request, sent once the memories and their embeddings are deleted.
+ */
+export interface LaylaApiEvent_onDeleteMemoriesResponse {
+  event: 'on_delete_memories_response';
+  data: {
+    ids: number[]; // the ids that matched a memory and were deleted, in request order; ids that matched none are left out
   };
 }
 
@@ -2175,6 +2198,7 @@ export type BaseApiEvent =
   | LaylaApiEvent_onGetMemoriesResponse
   | LaylaApiEvent_onGetTopMemoriesResponse
   | LaylaApiEvent_onCreateOrUpdateMemoriesResponse
+  | LaylaApiEvent_onDeleteMemoriesResponse
   | LaylaApiEvent_onScheduledChatMessage
   | LaylaApiEvent_onCancelScheduledChatMessage
   | LaylaApiEvent_onGetScheduledChatMessagesResponse

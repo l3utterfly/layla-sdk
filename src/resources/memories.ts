@@ -7,6 +7,7 @@
 import type { LaylaApiEvent } from '../interface';
 import type {
   LaylaApiEvent_onCreateOrUpdateMemoriesResponse,
+  LaylaApiEvent_onDeleteMemoriesResponse,
   LaylaApiEvent_onGetMemoriesResponse,
   LaylaApiEvent_onGetTopMemoriesResponse,
   LaylaMemory,
@@ -89,6 +90,21 @@ export class Memories {
       (event: LaylaApiEvent) =>
         (event as LaylaApiEvent_onCreateOrUpdateMemoriesResponse).data.memories ??
         [],
+      options.signal,
+    );
+  }
+
+  /**
+   * Delete memories by id, together with their long-term memory embeddings.
+   * Resolves with the ids that matched a memory and were deleted; ids that
+   * matched none are left out, so deleting a memory twice is not an error.
+   */
+  delete(ids: number[], options: RequestOptions = {}): Promise<number[]> {
+    return oneShot<number[]>(
+      { cmd: 'delete_memories', data: { ids } },
+      'on_delete_memories_response',
+      (event: LaylaApiEvent) =>
+        (event as LaylaApiEvent_onDeleteMemoriesResponse).data.ids ?? [],
       options.signal,
     );
   }
