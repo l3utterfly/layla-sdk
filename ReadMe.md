@@ -363,6 +363,22 @@ Phrasing that works:
 - Describe every score level, lowest first.
 - Do not ask it to compare numbers or do arithmetic; work those out in code.
 
+## Unloading Models
+
+Local models hold a lot of memory while loaded. Call
+`layla.utils.unloadModel()` to unload every model Layla has loaded (chat, image,
+video and music generation), for example before handing the device to
+something memory-hungry, or when the mini-app goes idle.
+
+```ts
+await layla.utils.unloadModel();
+```
+
+It resolves once every model is unloaded, and at once when none was loaded.
+Unloading the chat model ends a chat reply in flight; an image generation in
+flight finishes first, and its model is unloaded after it. Nothing needs to be
+reloaded by hand: the next request that needs a model loads it again.
+
 ## Version Requirements
 
 The SDK talks to whatever Layla app it finds itself in, and takes the richest route that app supports. Most of the API works everywhere, but chat has two paths:
@@ -379,6 +395,7 @@ The SDK talks to whatever Layla app it finds itself in, and takes the richest ro
 | Image generation tag dictionaries | A Layla host build implementing the `image_gen_tag_*` commands and an SDK release exposing the tag methods on `layla.images` |
 | Setting a character's background or chat background on its own (`background_image`, `chat_background_image` extensions) | A Layla host build that maps each image extension to its own field. Older builds ignore those two and set the portrait and both backgrounds from `image` |
 | Decision models (`layla.classifier.decision`) | A Layla host build implementing `get_decision_model_status` and `make_decision`, with a decision model installed (the Decision Models mini-app), and an SDK release exposing `layla.classifier.decision` |
+| Unloading models (`layla.utils.unloadModel`) | A Layla host build implementing `unload_model`, and an SDK release exposing `layla.utils.unloadModel`. Older builds reject the call |
 | Everything else — chat, streaming, one image per message, characters, memories, TTS, images, music, database, files | Any supported Layla version |
 
 Call sites are identical on both paths: the SDK reads the host version itself and routes accordingly. On an older host the request is translated into Layla's narrower native protocol, and anything it cannot carry — `tools` among it — is dropped with a `console.warn` rather than rejected. A mini-app that depends on tool calling should check the host version before offering the feature:

@@ -95,6 +95,7 @@ export type {
   LaylaApiAceStepVae,
   LaylaApiListDir,
   LaylaApiDeleteFileOrDir,
+  LaylaApiUnloadModel,
   LaylaApiCloudLogin,
   LaylaApiSendOutOfBandMessage,
   LaylaApiCancel,
@@ -161,6 +162,7 @@ export type {
   LaylaApiEvent_onAceStepVaeResponse,
   LaylaApiEvent_onListDirResponse,
   LaylaApiEvent_onDeleteFileOrDirResponse,
+  LaylaApiEvent_onUnloadModelResponse,
   LaylaApiEvent_onCloudLogin,
   LaylaApiEvent_onSendOutOfBandMessageResponse,
 } from './protocol';

@@ -302,6 +302,14 @@ export interface LaylaMockOptions {
    */
   deleteFileOrDir?: (request: { path: string }) => void | Promise<void>;
   /**
+   * Handle `utils.unloadModel()` calls, for example to record that the
+   * mini-app freed its models. The mock replies with the success response once
+   * it resolves. Throw to simulate a model that could not be unloaded (the mock
+   * emits `on_error` with the thrown message). May be async. When omitted, the
+   * mock has no models loaded and answers at once.
+   */
+  unloadModel?: () => void | Promise<void>;
+  /**
    * Initial scheduled chat messages used by scheduled-message APIs.
    */
   scheduledChatMessages?: MockScheduledChatMessageSource;
@@ -2041,6 +2049,23 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
     }
   }
 
+  async function handleUnloadModel(): Promise<void> {
+    await delay(latencyMs);
+    if (shouldError()) {
+      emitError('Simulated unload error');
+      return;
+    }
+
+    try {
+      await options.unloadModel?.();
+      emit({ event: 'on_unload_model_response', data: null });
+    } catch (error) {
+      emitError(
+        error instanceof Error ? error.message : 'Unable to unload the models.',
+      );
+    }
+  }
+
   async function handleGetMemories(data: {
     character_id: string;
     offset: number;
@@ -2840,6 +2865,9 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
           break;
         case 'delete_file_or_dir':
           void handleDeleteFileOrDir(msg.data);
+          break;
+        case 'unload_model':
+          void handleUnloadModel();
           break;
         case 'get_memories':
           void handleGetMemories(msg.data);

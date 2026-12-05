@@ -158,6 +158,7 @@ await layla.utils.saveFile(filename, contentBase64, share);
 await layla.utils.readFile(filename);
 await layla.utils.listDir(path);
 await layla.utils.deleteFileOrDir(path);
+await layla.utils.unloadModel();
 ```
 
 Read `references/sdk-api.md` before using a method signature that is not shown here.
@@ -1361,6 +1362,19 @@ await layla.utils.deleteFileOrDir('logs'); // whole folder
 With the browser mock installed, both operate over the same
 `localStorage`-backed store, deriving a virtual directory tree from the stored
 file paths.
+
+## Unloading Models
+
+Use `layla.utils.unloadModel(options?)` to free memory: it unloads every model
+Layla has loaded (chat, image, video and music generation) and resolves once
+they are unloaded, at once when none was loaded. Unloading the chat model ends a
+chat reply in flight; an image generation in flight finishes first. The next
+request that needs a model loads it again, so there is nothing to reload by
+hand. Older Layla builds reject the call.
+
+```ts
+await layla.utils.unloadModel();
+```
 
 ## Abort Handling
 

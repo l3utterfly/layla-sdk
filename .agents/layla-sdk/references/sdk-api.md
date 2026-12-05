@@ -2552,6 +2552,28 @@ await layla.utils.deleteFileOrDir('logs/hello.txt', {
 });
 ```
 
+## `layla.utils.unloadModel(options?)`
+
+Unloads every model the host has loaded, to free memory: the chat model, and
+image, video and music generation models. Resolves with `undefined` once every
+model is unloaded, and at once when none was loaded (unloading is then a
+no-op). Rejects when a model could not be unloaded, on abort, or on a Layla
+build that predates the `unload_model` command.
+
+Unloading the chat model ends a chat reply in flight. An image generation in
+flight finishes first, and its model is unloaded after it. Nothing needs to be
+reloaded by hand: the next chat, image, video or music request loads its model
+again.
+
+```ts
+await layla.utils.unloadModel();
+
+await layla.utils.unloadModel({ signal: controller.signal });
+```
+
+Wire contract: the SDK sends `{ cmd: 'unload_model', data: null }` and the host
+answers with `{ event: 'on_unload_model_response', data: null }`, or `on_error`.
+
 ## Abort Signals
 
 Chat, out-of-band messages, character requests, classifier requests, image generation, and music generation can be cancelled from the mini-app.
@@ -3328,6 +3350,15 @@ origin, while files downloaded with `share: true` are not stored.
 over this same `localStorage`-backed store, deriving a virtual directory tree
 from the stored file paths. Each handler is independent — override only the ones
 you need and the rest keep the `localStorage` default.
+
+The mock answers `layla.utils.unloadModel()` at once, as a host with no model
+loaded does. Pass an `unloadModel` handler to observe the call or to simulate a
+failure (throw from it; the mock emits `on_error` with the thrown message):
+
+```ts
+let unloads = 0;
+installLaylaMock({ unloadModel: () => { unloads++; } });
+```
 
 The returned handle can uninstall the mock.
 

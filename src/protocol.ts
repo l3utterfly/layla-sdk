@@ -1242,6 +1242,20 @@ export interface LaylaApiDeleteFileOrDir {
 }
 
 /**
+ * Ask the host to unload every model it has loaded: chat, image generation, video generation and
+ * music generation. Models free memory only while unloaded; the next request that needs one loads
+ * it again. A model that is not loaded is skipped, so this is a no-op when nothing is loaded.
+ * Unloading the chat model ends a chat reply in flight; an image generation in flight finishes
+ * first, and its model is unloaded after it.
+ * The host should respond with an `on_unload_model_response` event once every model is unloaded,
+ * or an `on_error` event if one could not be unloaded.
+ */
+export interface LaylaApiUnloadModel {
+  cmd: 'unload_model';
+  data: null; // no additional data is needed for this request
+}
+
+/**
  * Ask the host to return the currently logged in Layla Cloud account's access token.
  * The host should respond with an `on_layla_cloud_login` event, which contains the access token if logged in, or null if user declined to login.
  * The access token can be further used in Layla Cloud APIs as the Bearer token
@@ -1335,6 +1349,7 @@ export type BaseApiRequest =
   | LaylaApiAceStepVae
   | LaylaApiListDir
   | LaylaApiDeleteFileOrDir
+  | LaylaApiUnloadModel
   | LaylaApiCloudLogin
   | LaylaApiSendOutOfBandMessage;
 
@@ -2106,6 +2121,16 @@ export interface LaylaApiEvent_onDeleteFileOrDirResponse {
 }
 
 /**
+ * The response for an `unload_model` request, sent once every loaded model has been unloaded
+ * (immediately when none was loaded). If a model could not be unloaded, the host emits an
+ * `on_error` event instead of this event.
+ */
+export interface LaylaApiEvent_onUnloadModelResponse {
+  event: 'on_unload_model_response';
+  data: null; // no additional data is needed for this event
+}
+
+/**
  * The response for a `layla_cloud_login` request
  * This event is emitted by the host after user successfully logs in or declines the login. This response will contain the access token, or null, if user did not login
  * The access token can be further used in Layla Cloud APIs as the Bearer token
@@ -2191,5 +2216,6 @@ export type BaseApiEvent =
   | LaylaApiEvent_onAceStepVaeResponse
   | LaylaApiEvent_onListDirResponse
   | LaylaApiEvent_onDeleteFileOrDirResponse
+  | LaylaApiEvent_onUnloadModelResponse
   | LaylaApiEvent_onCloudLogin
   | LaylaApiEvent_onSendOutOfBandMessageResponse;

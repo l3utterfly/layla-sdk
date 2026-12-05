@@ -11,6 +11,7 @@ import type {
   LaylaApiEvent_onSaveFileResponse,
   LaylaApiEvent_onListDirResponse,
   LaylaApiEvent_onDeleteFileOrDirResponse,
+  LaylaApiEvent_onUnloadModelResponse,
   LaylaApiScheduleNotification,
   LaylaScheduledNotification,
 } from '../protocol';
@@ -323,6 +324,27 @@ export class Utils {
       'on_delete_file_or_dir_response',
       (event: LaylaApiEvent) =>
         (event as LaylaApiEvent_onDeleteFileOrDirResponse).data,
+      options.signal,
+    );
+  }
+
+  /**
+   * Ask the native host to unload every model it has loaded, to free memory:
+   * chat, image generation, video generation and music generation.
+   *
+   * Resolves once every model is unloaded, and at once when none was loaded.
+   * Unloading the chat model ends a chat reply in flight; an image generation
+   * in flight finishes first, and its model is unloaded after it. Nothing
+   * needs to be reloaded by hand: the next request that needs a model loads it
+   * again. Rejects when a model could not be unloaded, or on a Layla build that
+   * predates this command.
+   */
+  async unloadModel(options: RequestOptions = {}): Promise<void> {
+    await oneShot<null>(
+      { cmd: 'unload_model', data: null },
+      'on_unload_model_response',
+      (event: LaylaApiEvent) =>
+        (event as LaylaApiEvent_onUnloadModelResponse).data,
       options.signal,
     );
   }
