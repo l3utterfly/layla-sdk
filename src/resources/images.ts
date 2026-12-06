@@ -33,10 +33,11 @@ import { LaylaAbortError } from '../errors';
 /**
  * Options for image generation: native edit conditioning and generation settings.
  *
- * An omitted or null setting uses the one saved for the model in Layla. A
- * non-null setting the model does not honour (see
- * {@link LaylaImageGenerationModel.capabilities}) rejects with LaylaError.
- * Layla builds before the settings were added ignore them.
+ * An omitted or null setting uses the one saved for the model in Layla. So
+ * does an invalid setting, or one the model does not honour (see
+ * {@link LaylaImageGenerationModel.capabilities}): the host ignores it instead
+ * of rejecting, and {@link GenerateImageOptions.onGenerated} reports what was
+ * used. Layla builds before the settings were added ignore them all.
  */
 export interface GenerateImageOptions extends RequestOptions {
   /** Base64 image data URIs. The host rejects non-empty arrays on unsupported models. */
@@ -355,8 +356,8 @@ export class Images {
    * The other options override the model's saved generation settings (negative
    * prompt, size, steps, CFG, seed, scheduler, denoise strength, inpaint mask,
    * GPU, previews, upscaling). Check the model's `capabilities` from
-   * {@link Images.getImageGenerationModels} first: a setting the model does not
-   * honour rejects with LaylaError. `onProgress` also receives the phase and,
+   * {@link Images.getImageGenerationModels} first: an invalid setting, or one the
+   * model does not honour, is ignored and the saved one used instead. `onProgress` also receives the phase and,
    * with `showPreview`, a preview of the image so far.
    */
   generateImage(

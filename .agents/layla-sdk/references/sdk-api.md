@@ -1692,12 +1692,16 @@ The other `GenerateImageOptions` fields override the model's saved settings:
 | `mask` | `mask_base64` | inpaint mask as a base64 image data URI (white is repainted); requires the img2img base image |
 | `useGpu` | `use_gpu` | boolean |
 | `showPreview` | `show_preview` | boolean; previews arrive in `onProgress`'s `details.preview` |
-| `upscale` | `upscale` | `true` upscales with the upscaler saved for the model, or the first downloaded one (rejects when none is downloaded); `false` skips upscaling |
+| `upscale` | `upscale` | `true` upscales with the upscaler saved for the model, or the first downloaded one (ignored when none is downloaded); `false` skips upscaling |
 
 An omitted or `null` option keeps the saved setting. A model's `settings` use
 the wire (snake_case) names; mapped onto these options they are always
-accepted, `null` values included. A non-null setting the model does not
-honour rejects with `LaylaError` before anything runs, as do invalid values.
+accepted, `null` values included. An invalid value, or a setting the model
+does not honour, is ignored rather than rejected: the saved setting is used and
+generation goes ahead. A size side outside `size_range` keeps its saved value;
+without a range, a width and height that are not a listed pair keep the saved
+size. Compare the `settings` passed to `onGenerated` with your request to see
+what was ignored.
 
 `onProgress` receives a fourth `details` argument
 (`GenerateImageProgressDetails`): `phase` (`'preparing' | 'sampling' |
@@ -1737,7 +1741,8 @@ Check that `model.capabilities` exists before relying on a setting.
 
 The browser mock lists capabilities and settings for its sample models, applies
 requested settings in the `settings` it reports, and sends a placeholder preview
-when `showPreview` is on. It does not reject unsupported settings.
+when `showPreview` is on. It does not drop unsupported or invalid settings the
+way the host does.
 
 The browser mock accepts references and returns its usual placeholder image;
 it does not emulate reference conditioning or model capability checks. Use a

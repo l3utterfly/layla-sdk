@@ -6,6 +6,9 @@ import {
   type AceStepProgress,
   type AceStepRequest,
   type ChatCompletionMessageParam,
+  type GenerateImageOptions,
+  type GeneratedImageInfo,
+  type LaylaImageGenSettings,
   type LaylaCharacter,
   type LaylaDecisionAnswer,
   type LaylaDecisionQuestion,
@@ -1554,21 +1557,139 @@ ${reply}`);
       },
       {
         id: "images.generate",
-        name: "images.generateImage (+progress)",
-        desc: "Generates an image and receives progress callbacks.",
+        name: "images.generateImage (+progress, settings)",
+        desc: "Generates an image with the first listed model, overriding the settings it supports (size, steps, seed, negative prompt, scheduler, previews) plus one invalid and one unsupported setting, and checks the host used the valid ones and ignored the rest.",
         weight: "heavy",
         noTimeout: true,
-        run: async ({ layla }) => {
+        run: async ({ layla, mock, signal, log }) => {
+          const models = await layla.images.getImageGenerationModels({ signal });
+          const model = models.find((m) => m.capabilities && m.settings);
           let progress = 0;
+
+          if (!model?.capabilities || !model.settings) {
+            // A host without generation settings: the plain call still has to work.
+            log(models.length ? "host lists no capabilities; generating without settings" : "no models listed");
+            const src = await layla.images.generateImage(
+              "a small friendly robot, test render",
+              () => {
+                progress += 1;
+              },
+              undefined,
+              undefined,
+              { signal },
+            );
+            return src
+              ? `image (${src.length} chars), ${progress} progress events (no settings support)`
+              : `no image returned, ${progress} progress events (no settings support)`;
+          }
+
+          const caps = model.capabilities;
+          const saved = model.settings;
+          log(`model: ${model.id}`);
+          log(`capabilities: ${JSON.stringify(caps)}`);
+          log(`saved settings: ${JSON.stringify(saved)}`);
+
+          // Pick a size the model takes. With a free range, ask for a height off the
+          // grid so the host's rounding is exercised too.
+          let width: number | undefined;
+          let height: number | undefined;
+          let expectedHeight: number | undefined;
+          if (caps.size_range) {
+            const { min, step } = caps.size_range;
+            width = min;
+            height = min + step * 2 + Math.floor(step / 4);
+            expectedHeight = min + step * 2;
+          } else if (caps.size_presets.length > 0) {
+            const smallest = [...caps.size_presets].sort((a, b) => a.width * a.height - b.width * b.height)[0];
+            width = smallest.width;
+            height = smallest.height;
+            expectedHeight = smallest.height;
+          }
+          const steps = caps.steps && saved.steps !== null ? Math.min(saved.steps, 4) : undefined;
+          const seed = 4242;
+          const negativePrompt = caps.negative_prompt ? "blurry, low quality, text" : undefined;
+          const scheduler = caps.scheduler ? ("euler_a" as const) : undefined;
+          const showPreview = caps.preview ? true : undefined;
+          // The host ignores invalid settings and ones the model does not honour,
+          // keeping the saved value: send one of each and check they were dropped.
+          const unsupported: [string, GenerateImageOptions, keyof LaylaImageGenSettings] | undefined =
+            !caps.cfg ? ["cfg", { cfg: 3 }, "cfg"]
+            : !caps.negative_prompt ? ["negativePrompt", { negativePrompt: "blurry" }, "negative_prompt"]
+            : !caps.scheduler ? ["scheduler", { scheduler: "euler" }, "scheduler"]
+            : !caps.use_gpu ? ["useGpu", { useGpu: true }, "use_gpu"]
+            : !caps.preview ? ["showPreview", { showPreview: true }, "show_preview"]
+            : undefined;
+          const requested: GenerateImageOptions = {
+            width, height, steps, seed, negativePrompt, scheduler, showPreview, upscale: false,
+            denoiseStrength: 7, // invalid: must be 0 through 1
+            ...unsupported?.[1],
+          };
+          log(`requested: ${JSON.stringify(requested)}`);
+
+          const phases = new Set<string>();
+          let previews = 0;
+          const generated: GeneratedImageInfo[] = [];
           const src = await layla.images.generateImage(
             "a small friendly robot, test render",
-            () => {
+            (status, step, totalSteps, details) => {
               progress += 1;
+              if (details.phase) phases.add(details.phase);
+              if (details.preview) previews += 1;
+              if (progress <= 3 || step === totalSteps) {
+                log(`progress: ${status} ${step}/${totalSteps} phase=${details.phase ?? "-"} ${details.phaseStep}/${details.phaseTotal}${details.preview ? " +preview" : ""}`);
+              }
             },
+            undefined,
+            model.id,
+            { ...requested, signal, onGenerated: (info) => generated.push(info) },
           );
-          return src
-            ? `image (${src.length} chars), ${progress} progress events`
-            : `no image returned, ${progress} progress events`;
+
+          assert(typeof src === "string" && src.length > 0, "no image returned");
+          if (!mock) {
+            assert(/^data:image\/(png|jpeg);base64,.+/.test(src), "expected a PNG or JPEG base64 data URI");
+          }
+          const [info] = generated;
+          assert(info, "onGenerated was not called: the host does not report the settings used");
+          const reported = info.settings;
+          log(`reported settings: ${JSON.stringify(reported)}`);
+          assert(info.modelId === model.id, `reported model ${info.modelId}, expected ${model.id}`);
+          assert(reported.seed === seed, `reported seed ${reported.seed}, expected ${seed}`);
+          if (steps !== undefined) assert(reported.steps === steps, `reported steps ${reported.steps}, expected ${steps}`);
+          if (width !== undefined) assert(reported.width === width, `reported width ${reported.width}, expected ${width}`);
+          if (expectedHeight !== undefined) {
+            assert(reported.height === expectedHeight, `reported height ${reported.height}, expected ${expectedHeight}`);
+          }
+          if (negativePrompt !== undefined) {
+            assert(reported.negative_prompt === negativePrompt, "reported negative prompt does not match");
+          }
+          if (scheduler !== undefined) assert(reported.scheduler === scheduler, `reported scheduler ${reported.scheduler}`);
+          assert(reported.upscale === false, "upscale was not turned off");
+          if (showPreview && !mock) assert(previews > 0, "previews were requested but none arrived");
+          // The mock applies every requested setting; only the host drops these.
+          if (!mock) {
+            assert(
+              reported.denoise_strength === saved.denoise_strength,
+              `invalid denoiseStrength 7 was not ignored (reported ${reported.denoise_strength})`,
+            );
+            if (unsupported) {
+              assert(
+                reported[unsupported[2]] === null,
+                `unsupported ${unsupported[0]} was not ignored (reported ${String(reported[unsupported[2]])})`,
+              );
+            }
+          }
+
+          return [
+            model.id,
+            `${reported.width ?? "?"}x${reported.height ?? "?"}`,
+            `steps ${reported.steps ?? "-"}`,
+            `seed ${reported.seed}`,
+            `image (${src.length} chars)`,
+            `${progress} progress events`,
+            phases.size ? `phases ${[...phases].join("/")}` : "no phases",
+            showPreview ? `${previews} previews` : "previews unsupported",
+            `ignored invalid denoiseStrength${unsupported ? ` and unsupported ${unsupported[0]}` : ""}`,
+          ].join(", ");
         },
       },
       {

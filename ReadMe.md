@@ -159,10 +159,11 @@ const imageSrc = await layla.images.generateImage(
 The options are `negativePrompt`, `width`, `height`, `steps`, `cfg`, `seed`
 (-1 for random), `scheduler`, `denoiseStrength`, `mask` (an inpaint mask data
 URI, with the img2img base image), `useGpu`, `showPreview` and `upscale`. An
-omitted or `null` option uses the saved setting; a model's `settings` (wire,
-snake_case names) are always accepted when mapped onto these options. A setting the model does not honour rejects with
-`LaylaError`, as does a size outside `capabilities.size_range` or, without a
-range, not in `capabilities.size_presets`. Layla builds without these settings
+omitted or `null` option uses the saved setting, and so does an invalid one:
+a setting the model does not honour, a size outside `capabilities.size_range`
+or, without a range, not in `capabilities.size_presets`, or a value of the wrong
+type or range. The host ignores those rather than rejecting the call, so compare
+the `settings` passed to `onGenerated` with what you asked for. Layla builds without these settings
 ignore them, omit `capabilities`/`settings`, never call `onGenerated`, and send
 `details` with `phase: null` and `preview: null`.
 

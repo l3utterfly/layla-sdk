@@ -1048,8 +1048,8 @@ previews, `size_range`/`size_presets`) and its saved `settings` (`null` for
 ignored settings). Override settings in the fifth argument — `negativePrompt`,
 `width`, `height`, `steps`, `cfg`, `seed` (-1 random), `scheduler`,
 `denoiseStrength`, `mask`, `useGpu`, `showPreview`, `upscale`. Omitted or
-`null` keeps the saved value; a setting the model ignores rejects with
-`LaylaError`. `onProgress` gets a fourth `details` argument (`phase`,
+`null` keeps the saved value, and so does an invalid setting or one the model
+does not honour: the host ignores it instead of rejecting. `onProgress` gets a fourth `details` argument (`phase`,
 `phaseStep`, `phaseTotal`, `preview`), and `onGenerated({ modelId, settings })`
 reports what was used, including the resolved seed. Older hosts ignore the
 settings and omit those fields, so check `model.capabilities` exists first:

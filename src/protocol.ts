@@ -349,9 +349,11 @@ export interface LaylaImageGenCapabilities {
  * A `cancel` stops the generation; the host then ends this request with an `on_error`.
  *
  * Every generation setting is optional: an omitted or null setting uses the
- * one saved for the model in Layla. A non-null setting the model does not
- * honour (see `LaylaImageGenCapabilities`) rejects the request. Older hosts
- * ignore the settings.
+ * one saved for the model in Layla. So does an invalid setting, or one the
+ * model does not honour (see `LaylaImageGenCapabilities`): the host ignores it
+ * rather than rejecting the request, and the `settings` in
+ * `on_generate_image_response` show what was used. Older hosts ignore all
+ * the settings.
  */
 export interface LaylaApiGenerateImage {
   cmd: 'generate_image';
