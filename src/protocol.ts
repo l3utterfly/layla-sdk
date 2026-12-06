@@ -284,9 +284,74 @@ export interface LaylaApiCancel {
   cmd: 'cancel';
 }
 
+/** Samplers of the local-dream SD 1.5, SDXL and Anima models (`capabilities.scheduler`). */
+export type LaylaImageGenScheduler =
+  | 'dpm'
+  | 'dpm_karras'
+  | 'dpm_sde'
+  | 'dpm_sde_karras'
+  | 'euler'
+  | 'euler_karras'
+  | 'euler_a'
+  | 'euler_a_karras'
+  | 'lcm';
+
+/**
+ * Generation settings for one image model. `null` marks a setting the model
+ * does not use; pass it back unchanged (or omit it) in `generate_image`.
+ */
+export interface LaylaImageGenSettings {
+  negative_prompt: string | null;
+  /** Output size before any upscaling. */
+  width: number | null;
+  height: number | null;
+  steps: number | null;
+  cfg: number | null;
+  /** -1 means a random seed. */
+  seed: number;
+  scheduler: LaylaImageGenScheduler | null;
+  /** How far img2img moves away from `img2img_base64`, from 0 through 1. */
+  denoise_strength: number | null;
+  use_gpu: boolean | null;
+  /** Send per-step previews on `on_generate_image_progress`. */
+  show_preview: boolean | null;
+  /** Upscale the result after generation. */
+  upscale: boolean;
+}
+
+/** Which `generate_image` settings an image model honours. */
+export interface LaylaImageGenCapabilities {
+  negative_prompt: boolean;
+  /** The negative prompt only takes effect with `cfg` above 1. */
+  negative_prompt_needs_cfg: boolean;
+  cfg: boolean;
+  steps: boolean;
+  scheduler: boolean;
+  /** `img2img_base64`, with `denoise_strength` and `mask_base64`. */
+  img2img: boolean;
+  reference_images: boolean;
+  use_gpu: boolean;
+  /** Per-step previews on `on_generate_image_progress`. */
+  preview: boolean;
+  /** The output may have an alpha channel. */
+  transparent_output: boolean;
+  /**
+   * Any width and height from `min` through `max`; the host rounds each side to
+   * a multiple of `step`. null when only `size_presets` can be used.
+   */
+  size_range: { min: number; max: number; step: number } | null;
+  /** Sizes the model produces. Empty, with a null `size_range`, when the size cannot be set. */
+  size_presets: { width: number; height: number }[];
+}
+
 /**
  * Ask the host to generate an image based on the provided prompt. The host should respond with an `on_generate_image_response` event containing the generated image encoded in base64 (including the data URI prefix).
  * A `cancel` stops the generation; the host then ends this request with an `on_error`.
+ *
+ * Every generation setting is optional: an omitted or null setting uses the
+ * one saved for the model in Layla. A non-null setting the model does not
+ * honour (see `LaylaImageGenCapabilities`) rejects the request. Older hosts
+ * ignore the settings.
  */
 export interface LaylaApiGenerateImage {
   cmd: 'generate_image';
@@ -296,6 +361,25 @@ export interface LaylaApiGenerateImage {
     /** Reference images as base64 image data URIs. Models without reference image support reject non-empty arrays. */
     reference_images?: string[];
     model_id?: string; // optional model ID to use for image generation (if not provided, the host will use the default model)
+    negative_prompt?: string | null;
+    /** Positive integers. An omitted side keeps its saved value. */
+    width?: number | null;
+    height?: number | null;
+    /** Positive integer. */
+    steps?: number | null;
+    /** Finite, 0 or above. */
+    cfg?: number | null;
+    /** -1 for a random seed, otherwise 1 through 2147483647. */
+    seed?: number | null;
+    scheduler?: LaylaImageGenScheduler | null;
+    /** 0 through 1. Requires `img2img_base64`. */
+    denoise_strength?: number | null;
+    /** Inpaint mask as a base64 image data URI; white areas are repainted. Requires `img2img_base64`. */
+    mask_base64?: string | null;
+    use_gpu?: boolean | null;
+    show_preview?: boolean | null;
+    /** true upscales with the upscaler saved for the model, or the first one; false skips upscaling. */
+    upscale?: boolean | null;
   };
 }
 
@@ -1404,6 +1488,10 @@ export interface LaylaApiEvent_onGenerateImageResponse {
   event: 'on_generate_image_response';
   data: {
     image_data_base64: string | null;
+    /** The model that generated the image. Absent from older hosts. */
+    model_id?: string;
+    /** The settings used, with a random seed resolved. Absent from older hosts. */
+    settings?: LaylaImageGenSettings;
   } | null; // null if there was an error generating the image
 }
 
@@ -1895,6 +1983,10 @@ export interface LaylaApiEvent_onGetImageGenerationModelsResponse {
     id: string;
     name: string;
     description: string;
+    /** Settings `generate_image` honours for this model. Absent from older hosts. */
+    capabilities?: LaylaImageGenCapabilities;
+    /** The settings saved for this model, used for omitted settings. Absent from older hosts. */
+    settings?: LaylaImageGenSettings;
   }[]; // an array of all available image generation models with their details
 }
 

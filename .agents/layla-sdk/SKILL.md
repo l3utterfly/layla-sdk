@@ -1042,6 +1042,30 @@ but does not advertise reference image support, so do not assume every returned
 model accepts them. The browser mock returns a placeholder and does not simulate
 model capabilities. See `references/sdk-api.md` for error handling.
 
+Each model from `getImageGenerationModels()` carries `capabilities` (what it
+honours: negative prompt, CFG, steps, scheduler, img2img, references, GPU,
+previews, `size_range`/`size_presets`) and its saved `settings` (`null` for
+ignored settings). Override settings in the fifth argument — `negativePrompt`,
+`width`, `height`, `steps`, `cfg`, `seed` (-1 random), `scheduler`,
+`denoiseStrength`, `mask`, `useGpu`, `showPreview`, `upscale`. Omitted or
+`null` keeps the saved value; a setting the model ignores rejects with
+`LaylaError`. `onProgress` gets a fourth `details` argument (`phase`,
+`phaseStep`, `phaseTotal`, `preview`), and `onGenerated({ modelId, settings })`
+reports what was used, including the resolved seed. Older hosts ignore the
+settings and omit those fields, so check `model.capabilities` exists first:
+
+```ts
+const options: GenerateImageOptions = {
+  steps: 8,
+  seed: -1,
+  showPreview: model.capabilities?.preview ? true : undefined,
+  onGenerated: ({ settings }) => setLastSeed(settings.seed),
+};
+await layla.images.generateImage(prompt, (status, step, total, details) => {
+  if (details.preview) setPreview(details.preview);
+}, undefined, model.id, options);
+```
+
 Character images follow the same convention:
 
 ```ts

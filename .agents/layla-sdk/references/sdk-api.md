@@ -1572,6 +1572,13 @@ const updatedId = await layla.characters.update({
 
 Returns the image generation models that are immediately available on the host. Models that are not downloaded are omitted. Each entry has an `id`, `name`, and `description`. Pass a model's `id` as the `modelId` argument to `generateImage(...)` to generate with that specific model.
 
+Current hosts also include, on each entry:
+
+- `capabilities` (`LaylaImageGenCapabilities`): which `generateImage` settings the model honours — `negative_prompt` (with `negative_prompt_needs_cfg`: the negative prompt only takes effect with `cfg` above 1), `cfg`, `steps`, `scheduler`, `img2img` (base image, `denoiseStrength` and `mask`), `reference_images`, `use_gpu`, `preview`, `transparent_output`, `size_range` (`{ min, max, step }` or `null`) and `size_presets` (`{ width, height }[]`; empty when the size cannot be set).
+- `settings` (`LaylaImageGenSettings`): the settings saved for the model in Layla, used for any setting a request omits. Settings the model ignores are `null`; `seed` is `-1` for random.
+
+Both are absent on older Layla builds.
+
 ```ts
 const models = await layla.images.getImageGenerationModels();
 
@@ -1665,8 +1672,72 @@ a non-empty array with an unsupported model rejects with `LaylaError`; omitted
 or empty references preserve ordinary generation. Invalid reference data URIs
 also reject with the host's error message. Older hosts may ignore the field, so
 use a compatible host when the result depends on reference conditioning.
-`getImageGenerationModels()` does not include capability flags: availability
-alone does not imply reference image support.
+On older Layla builds `getImageGenerationModels()` has no `capabilities`:
+availability alone does not imply reference image support. Current builds
+report it as `capabilities.reference_images`.
+
+### Generation settings
+
+The other `GenerateImageOptions` fields override the model's saved settings:
+
+| Option | Wire field | Values |
+| --- | --- | --- |
+| `negativePrompt` | `negative_prompt` | string |
+| `width`, `height` | `width`, `height` | positive integers within `size_range` (rounded to its `step`), or one of `size_presets`; an omitted side keeps its saved value |
+| `steps` | `steps` | positive integer |
+| `cfg` | `cfg` | finite number, 0 or above |
+| `seed` | `seed` | `-1` for random, otherwise a positive integer |
+| `scheduler` | `scheduler` | `LaylaImageGenScheduler`: `dpm`, `dpm_karras`, `dpm_sde`, `dpm_sde_karras`, `euler`, `euler_karras`, `euler_a`, `euler_a_karras`, `lcm` |
+| `denoiseStrength` | `denoise_strength` | 0 through 1 |
+| `mask` | `mask_base64` | inpaint mask as a base64 image data URI (white is repainted); requires the img2img base image |
+| `useGpu` | `use_gpu` | boolean |
+| `showPreview` | `show_preview` | boolean; previews arrive in `onProgress`'s `details.preview` |
+| `upscale` | `upscale` | `true` upscales with the upscaler saved for the model, or the first downloaded one (rejects when none is downloaded); `false` skips upscaling |
+
+An omitted or `null` option keeps the saved setting. A model's `settings` use
+the wire (snake_case) names; mapped onto these options they are always
+accepted, `null` values included. A non-null setting the model does not
+honour rejects with `LaylaError` before anything runs, as do invalid values.
+
+`onProgress` receives a fourth `details` argument
+(`GenerateImageProgressDetails`): `phase` (`'preparing' | 'sampling' |
+'upscaling' | 'refining' | 'decoding'` or `null`), `phaseStep`, `phaseTotal`,
+and `preview` (a data URI or `null`). Existing three-argument callbacks keep
+working.
+
+`onGenerated(info)` is called just before the promise resolves with
+`{ modelId, settings }`: the model used and its settings, with a random seed
+resolved, so a result can be reproduced by passing `info.settings.seed` back.
+
+```ts
+const [model] = await layla.images.getImageGenerationModels();
+
+const imageSrc = await layla.images.generateImage(
+  'A lighthouse at dusk',
+  (status, step, totalSteps, details) => {
+    setProgress({ status, step, totalSteps, phase: details.phase });
+    if (details.preview) previewImage.src = details.preview;
+  },
+  undefined,
+  model.id,
+  {
+    width: 1024,
+    height: 768,
+    seed: -1,
+    showPreview: model.capabilities?.preview ? true : undefined,
+    onGenerated: ({ settings }) => saveSeed(settings.seed),
+  },
+);
+```
+
+Older Layla builds ignore every generation setting, omit `capabilities` and
+`settings` from the model list, never call `onGenerated`, and report
+`details` as `{ phase: null, phaseStep: 0, phaseTotal: 0, preview: null }`.
+Check that `model.capabilities` exists before relying on a setting.
+
+The browser mock lists capabilities and settings for its sample models, applies
+requested settings in the `settings` it reports, and sends a placeholder preview
+when `showPreview` is on. It does not reject unsupported settings.
 
 The browser mock accepts references and returns its usual placeholder image;
 it does not emulate reference conditioning or model capability checks. Use a

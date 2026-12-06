@@ -27,6 +27,9 @@ export type {
   LaylaImageGenTag,
   LaylaImageGenTagPage,
   LaylaImageGenTagSuggestion,
+  LaylaImageGenScheduler,
+  LaylaImageGenSettings,
+  LaylaImageGenCapabilities,
   LaylaCharacter,
   TavernCardV2,
   TavernCharacterBook,
@@ -217,6 +220,9 @@ export type {
 export { Images } from './resources/images';
 export type {
   GenerateImageOptions,
+  GenerateImageProgressDetails,
+  GenerateImageProgressListener,
+  GeneratedImageInfo,
   LaylaImageGenerationModel,
   ImageGenTagListOptions,
   ImageGenTagSearchOptions,

@@ -127,6 +127,45 @@ with `LaylaError`; omitted or empty references preserve ordinary generation.
 Older hosts may ignore the field. The browser mock returns its placeholder image
 and does not simulate model support.
 
+## Image Generation Settings
+
+`getImageGenerationModels()` reports what each model honours (`capabilities`)
+and the settings saved for it in Layla (`settings`, with `null` for settings the
+model ignores). Override any of them in the fifth argument:
+
+```ts
+const [model] = await layla.images.getImageGenerationModels();
+const caps = model.capabilities; // undefined on older Layla builds
+
+const imageSrc = await layla.images.generateImage(
+  'A lighthouse at dusk',
+  (status, step, totalSteps, details) => {
+    if (details.preview) previewElement.src = details.preview;
+  },
+  undefined,
+  model.id,
+  {
+    width: 1024,
+    height: 768,
+    steps: 8,
+    seed: 42,
+    negativePrompt: caps?.negative_prompt ? 'blurry' : undefined,
+    showPreview: caps?.preview ? true : undefined,
+    onGenerated: ({ settings }) => console.log('seed used', settings.seed),
+  },
+);
+```
+
+The options are `negativePrompt`, `width`, `height`, `steps`, `cfg`, `seed`
+(-1 for random), `scheduler`, `denoiseStrength`, `mask` (an inpaint mask data
+URI, with the img2img base image), `useGpu`, `showPreview` and `upscale`. An
+omitted or `null` option uses the saved setting; a model's `settings` (wire,
+snake_case names) are always accepted when mapped onto these options. A setting the model does not honour rejects with
+`LaylaError`, as does a size outside `capabilities.size_range` or, without a
+range, not in `capabilities.size_presets`. Layla builds without these settings
+ignore them, omit `capabilities`/`settings`, never call `onGenerated`, and send
+`details` with `phase: null` and `preview: null`.
+
 ## Image Generation Tag Dictionaries
 
 Use the `images` surface to browse and edit text tag dictionaries:
@@ -392,6 +431,7 @@ The SDK talks to whatever Layla app it finds itself in, and takes the richest ro
 | Out-of-band messages | A Layla host build with `send_out_of_band_message` support and an SDK release exposing `layla.contextual.sendOutOfBandMessage` |
 | Separate display and LLM text in saved chat entries | A Layla host build implementing the updated `save_chat_message` contract |
 | Reference images for image generation | A Layla host build implementing `generate_image.reference_images`, a compatible image model, and an SDK release exposing `GenerateImageOptions.referenceImages` |
+| Image generation settings (`GenerateImageOptions` size, steps, seed and the rest; model `capabilities` and `settings`; progress `details`; `onGenerated`) | A Layla host build implementing the `generate_image` settings fields. Older builds ignore the settings |
 | Image generation tag dictionaries | A Layla host build implementing the `image_gen_tag_*` commands and an SDK release exposing the tag methods on `layla.images` |
 | Setting a character's background or chat background on its own (`background_image`, `chat_background_image` extensions) | A Layla host build that maps each image extension to its own field. Older builds ignore those two and set the portrait and both backgrounds from `image` |
 | Decision models (`layla.classifier.decision`) | A Layla host build implementing `get_decision_model_status` and `make_decision`, with a decision model installed (the Decision Models mini-app), and an SDK release exposing `layla.classifier.decision` |

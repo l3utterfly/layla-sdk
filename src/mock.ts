@@ -75,6 +75,8 @@ import type {
   LaylaTTSVoice,
   LaylaExecutionContext,
   TavernCardV2,
+  LaylaImageGenCapabilities,
+  LaylaImageGenSettings,
 } from './protocol';
 import type {
   LaylaApiEvent_onAceStepGenerateProgress,
@@ -132,6 +134,45 @@ type MockChatSession =
 
 type MockImageGenerationModel =
   LaylaApiEvent_onGetImageGenerationModelsResponse['data'][number];
+
+const MOCK_IMAGE_GEN_CAPABILITIES: LaylaImageGenCapabilities = {
+  negative_prompt: true,
+  negative_prompt_needs_cfg: false,
+  cfg: true,
+  steps: true,
+  scheduler: true,
+  img2img: true,
+  reference_images: false,
+  use_gpu: false,
+  preview: true,
+  transparent_output: false,
+  size_range: { min: 512, max: 2048, step: 64 },
+  size_presets: [{ width: 1024, height: 1024 }, { width: 768, height: 1024 }, { width: 1024, height: 768 }],
+};
+
+const MOCK_IMAGE_GEN_SETTINGS: LaylaImageGenSettings = {
+  negative_prompt: 'blurry, low quality',
+  width: 1024,
+  height: 1024,
+  steps: 20,
+  cfg: 7,
+  seed: -1,
+  scheduler: 'dpm',
+  denoise_strength: 0.6,
+  use_gpu: null,
+  show_preview: false,
+  upscale: false,
+};
+
+/** generate_image fields that share their name with a settings field. */
+const MOCK_IMAGE_GEN_SETTING_KEYS = [
+  'negative_prompt', 'width', 'height', 'steps', 'cfg', 'seed', 'scheduler',
+  'denoise_strength', 'use_gpu', 'show_preview', 'upscale',
+] as const satisfies readonly (keyof LaylaImageGenSettings)[];
+
+/** A 1x1 PNG standing in for a diffusion preview. */
+const MOCK_IMAGE_PREVIEW =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 type MockNightmareMobileModel = LaylaApiEvent_onNightmareMobileGetModelsResponse['data'][number];
 type MockNightmareMobileResult = LaylaApiEvent_onNightmareMobileGenerateVideoResponse['data'];
@@ -880,11 +921,30 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
       id: 'mock-image-model-fast',
       name: 'Mock Turbo',
       description: 'A fast, low-step mock image model for local development.',
+      capabilities: {
+        ...MOCK_IMAGE_GEN_CAPABILITIES,
+        negative_prompt: false,
+        cfg: false,
+        scheduler: false,
+        img2img: false,
+        size_range: null,
+        size_presets: [{ width: 512, height: 512 }],
+      },
+      settings: {
+        ...MOCK_IMAGE_GEN_SETTINGS,
+        negative_prompt: null,
+        steps: 4,
+        cfg: null,
+        scheduler: null,
+        denoise_strength: null,
+      },
     },
     {
       id: 'mock-image-model-quality',
       name: 'Mock Diffusion XL',
       description: 'A higher-quality mock image model for local development.',
+      capabilities: { ...MOCK_IMAGE_GEN_CAPABILITIES },
+      settings: { ...MOCK_IMAGE_GEN_SETTINGS },
     },
   ];
   const handleImageGenTag = createMockImageGenTagHandler(options.imageTagDictionaries);
@@ -1287,9 +1347,18 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
   }
 
   async function handleGenerateImage(
-    _: LaylaApiGenerateImage['data'],
+    data: LaylaApiGenerateImage['data'],
     id?: string,
   ): Promise<void> {
+    // Requested settings override the model's; the mock does not check capabilities.
+    const model = imageGenerationModels.find((m) => m.id === data.model_id) ?? imageGenerationModels[0];
+    const settings: LaylaImageGenSettings = { ...(model?.settings ?? MOCK_IMAGE_GEN_SETTINGS) };
+    for (const key of MOCK_IMAGE_GEN_SETTING_KEYS) {
+      const value = data[key];
+      if (value !== undefined && value !== null) Object.assign(settings, { [key]: value });
+    }
+    if (settings.seed === -1) settings.seed = Math.floor(Math.random() * 999999) + 1;
+
     const gen = { cancelled: false, id };
     currentImage = gen;
     try {
@@ -1311,6 +1380,10 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
             status: `Generating image... (${step}/${totalSteps})`,
             steps: step,
             total_steps: totalSteps,
+            phase: 'sampling',
+            phase_step: step,
+            phase_total: totalSteps,
+            preview: settings.show_preview ? MOCK_IMAGE_PREVIEW : null,
           },
         });
       }
@@ -1320,6 +1393,8 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
         event: 'on_generate_image_response',
         data: {
           image_data_base64: 'https://picsum.photos/200/300', // Placeholder image URL for the mock
+          model_id: model?.id ?? 'mock-image-model',
+          settings,
         },
       });
     } finally {

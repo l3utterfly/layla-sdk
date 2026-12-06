@@ -6,9 +6,13 @@
  */
 
 import type { LaylaApiEvent } from '../interface';
+import type { LaylaApiEvent_onGenerateImageProgress } from '../typescript-protocol';
 import type {
   LaylaApiCancel,
+  LaylaApiEvent_onGenerateImageResponse,
   LaylaApiGenerateImage,
+  LaylaImageGenScheduler,
+  LaylaImageGenSettings,
   LaylaApiEvent_onGetImageGenerationModelsResponse,
   LaylaApiEvent_onImageGenTagGetDictionariesResponse,
   LaylaApiEvent_onImageGenTagGetTagsResponse,
@@ -26,11 +30,67 @@ import { oneShot, type RequestOptions } from '../internal/one-shot';
 import { type BridgeSink, LaylaBridge } from '../internal/bridge';
 import { LaylaAbortError } from '../errors';
 
-/** Options for image generation, including native edit conditioning. */
+/**
+ * Options for image generation: native edit conditioning and generation settings.
+ *
+ * An omitted or null setting uses the one saved for the model in Layla. A
+ * non-null setting the model does not honour (see
+ * {@link LaylaImageGenerationModel.capabilities}) rejects with LaylaError.
+ * Layla builds before the settings were added ignore them.
+ */
 export interface GenerateImageOptions extends RequestOptions {
   /** Base64 image data URIs. The host rejects non-empty arrays on unsupported models. */
   referenceImages?: LaylaApiGenerateImage['data']['reference_images'];
+  negativePrompt?: string | null;
+  /** Positive integers within `size_range`, or one of `size_presets`. An omitted side keeps its saved value. */
+  width?: number | null;
+  height?: number | null;
+  steps?: number | null;
+  /** Finite, 0 or above. */
+  cfg?: number | null;
+  /** -1 for a random seed, otherwise a positive integer. */
+  seed?: number | null;
+  scheduler?: LaylaImageGenScheduler | null;
+  /** 0 through 1: how far img2img moves away from the base image. */
+  denoiseStrength?: number | null;
+  /** Inpaint mask as a base64 image data URI; white areas are repainted. Requires the img2img base image. */
+  mask?: string | null;
+  useGpu?: boolean | null;
+  /** Receive previews of the image so far in `onProgress`'s `details.preview`. */
+  showPreview?: boolean | null;
+  /** true upscales with the upscaler saved for the model, or the first downloaded one; false skips upscaling. */
+  upscale?: boolean | null;
+  /**
+   * Called before the promise resolves with the model and settings the host used,
+   * including the resolved random seed. Older Layla builds never call it.
+   */
+  onGenerated?: (info: GeneratedImageInfo) => void;
 }
+
+/** What the host reports about a generated image. */
+export interface GeneratedImageInfo {
+  modelId: string;
+  /** The settings used, with a random seed resolved; null marks settings the model ignores. */
+  settings: LaylaImageGenSettings;
+}
+
+/** Phase and preview details of an image generation progress update. */
+export interface GenerateImageProgressDetails {
+  /** Phased engines name the running phase; null otherwise and on older Layla builds. */
+  phase: NonNullable<LaylaApiEvent_onGenerateImageProgress['data']['phase']> | null;
+  /** Count within the phase; 0/0 when the phase has no counter. */
+  phaseStep: number;
+  phaseTotal: number;
+  /** Preview of the image so far as a data URI, when `showPreview` is on; otherwise null. */
+  preview: string | null;
+}
+
+export type GenerateImageProgressListener = (
+  status: string,
+  step: number,
+  total_step: number,
+  details: GenerateImageProgressDetails,
+) => void;
 
 /** A single image generation model available on the host. */
 export type LaylaImageGenerationModel =
@@ -60,45 +120,52 @@ export interface ImageGenTagSuggestOptions extends RequestOptions {
   limit?: number;
 }
 
-type Listener =
-  ((image_data_base64: string | null) => void) |
-  ((status: string, step: number, total_step: number) => void);
+type ResponseListener = (data: LaylaApiEvent_onGenerateImageResponse['data']) => void;
 
 class ImagesBridgeSink implements BridgeSink {
-  private listeners: Record<string, Listener[]> = {};
+  private responseListeners: ResponseListener[] = [];
+
+  private progressListeners: GenerateImageProgressListener[] = [];
 
   private closed = false;
 
   constructor(private readonly onFailure: (error: Error) => void) {}
 
-  on(event: 'on_generate_image_response' | 'on_generate_image_progress', listener: Listener): this {
-    (this.listeners[event] ||= []).push(listener);
+  onResponse(listener: ResponseListener): this {
+    this.responseListeners.push(listener);
     return this;
   }
 
-  off(event: 'on_generate_image_response' | 'on_generate_image_progress', listener: Listener): this {
-    const ls = this.listeners[event];
-    if (ls) this.listeners[event] = ls.filter((l) => l !== listener);
+  onProgress(listener: GenerateImageProgressListener): this {
+    this.progressListeners.push(listener);
     return this;
   }
 
   accept(event: LaylaApiEvent): boolean {
     if (this.closed) return event.event === 'on_generate_image_response';
     switch (event.event) {
-      case 'on_generate_image_progress':
-        for (const l of this.listeners['on_generate_image_progress'] ?? []) {
+      case 'on_generate_image_progress': {
+        const { status, steps, total_steps, phase, phase_step, phase_total, preview } = event.data;
+        const details: GenerateImageProgressDetails = {
+          phase: phase ?? null,
+          phaseStep: phase_step ?? 0,
+          phaseTotal: phase_total ?? 0,
+          preview: preview ?? null,
+        };
+        for (const l of this.progressListeners) {
           try {
-            l(event.data.status, event.data.steps, event.data.total_steps);
+            l(status, steps, total_steps, details);
           } catch { }
         }
 
         return false; // not terminal
+      }
 
       case 'on_generate_image_response':
         this.closed = true;
-        for (const l of this.listeners['on_generate_image_response'] ?? []) {
+        for (const l of this.responseListeners) {
           try {
-            (l as any)(event.data?.image_data_base64 || null);
+            l(event.data);
           } catch { }
         }
         return true; // terminal
@@ -254,6 +321,9 @@ export class Images {
    * Ask the native host for the list of image generation models that are
    * immediately available for use. Models that are not downloaded are omitted.
    *
+   * Each model carries the generation settings it honours (`capabilities`) and
+   * the settings saved for it (`settings`). Both are absent on older Layla builds.
+   *
    * Pass a returned model's `id` as the `modelId` argument to
    * {@link Images.generateImage} to generate with that specific model.
    */
@@ -281,10 +351,17 @@ export class Images {
    * conditioning. Requires a host implementing `reference_images`; a model
    * without reference image support rejects a non-empty array with LaylaError.
    * Omitted or empty references preserve ordinary generation.
+   *
+   * The other options override the model's saved generation settings (negative
+   * prompt, size, steps, CFG, seed, scheduler, denoise strength, inpaint mask,
+   * GPU, previews, upscaling). Check the model's `capabilities` from
+   * {@link Images.getImageGenerationModels} first: a setting the model does not
+   * honour rejects with LaylaError. `onProgress` also receives the phase and,
+   * with `showPreview`, a preview of the image so far.
    */
   generateImage(
     prompt: string,
-    onProgress: (status: string, step: number, total_step: number) => void,
+    onProgress: GenerateImageProgressListener,
     img2img_base64?: string,
     modelId?: string,
     options?: GenerateImageOptions
@@ -298,13 +375,16 @@ export class Images {
       const onAbort = () => sink.abort(new LaylaAbortError());
 
       // Register callbacks before enqueueing: the bridge can fail synchronously.
-      sink.on('on_generate_image_response', (image_data_base64: string | null) => {
+      sink.onResponse((data) => {
         cleanup();
-        resolve(image_data_base64);
+        if (data?.model_id !== undefined && data.settings && options?.onGenerated) {
+          try {
+            options.onGenerated({ modelId: data.model_id, settings: data.settings });
+          } catch { }
+        }
+        resolve(data?.image_data_base64 || null);
       });
-      sink.on('on_generate_image_progress', (status, step, total_step) => {
-        onProgress(status, step, total_step);
-      });
+      sink.onProgress(onProgress);
 
       if (options?.signal?.aborted) {
         // Never enqueue an already-aborted request.
@@ -323,6 +403,18 @@ export class Images {
             img2img_base64,
             model_id: modelId,
             reference_images: options?.referenceImages,
+            negative_prompt: options?.negativePrompt,
+            width: options?.width,
+            height: options?.height,
+            steps: options?.steps,
+            cfg: options?.cfg,
+            seed: options?.seed,
+            scheduler: options?.scheduler,
+            denoise_strength: options?.denoiseStrength,
+            mask_base64: options?.mask,
+            use_gpu: options?.useGpu,
+            show_preview: options?.showPreview,
+            upscale: options?.upscale,
           },
         },
         sink: sink,

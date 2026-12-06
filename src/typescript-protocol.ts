@@ -7,6 +7,13 @@ export interface LaylaApiEvent_onGenerateImageProgress {
     status: string; // e.g., "Generating image...", "Refining details...", etc.
     steps: number; // current step number
     total_steps: number; // total number of steps for the generation process
+    /** Phased engines name the running phase; null otherwise. Absent from older hosts. */
+    phase?: 'preparing' | 'sampling' | 'upscaling' | 'refining' | 'decoding' | null;
+    /** Count within the phase; 0/0 when the phase has no counter. */
+    phase_step?: number;
+    phase_total?: number;
+    /** Preview of the image so far as a data URI, when `show_preview` is on. */
+    preview?: string | null;
   };
 }
 

@@ -44,7 +44,7 @@ test('forwards references alongside img2img, model selection and progress', { ti
     prompt: 'Edit the references', img2img_base64: 'data:image/png;base64,YmFzZQ==',
     model_id: 'reference-model', reference_images: references,
   });
-  assert.deepEqual(progress, [['Generating', 1, 4]]);
+  assert.deepEqual(progress, [['Generating', 1, 4, { phase: null, phaseStep: 0, phaseTotal: 0, preview: null }]]);
   assert.equal(result, 'data:image/png;base64,cmVzdWx0');
 });
 
@@ -167,4 +167,79 @@ test('the mock stops an image on cancel and runs the next one', { timeout: 3000 
     'https://picsum.photos/200/300',
   );
   assert.equal(progress.length, seen);
+});
+
+test('forwards generation settings and reports progress details and the settings used', { timeout: 1000 }, async () => {
+  const sent = [];
+  const progress = [];
+  const generated = [];
+  const used = {
+    negative_prompt: 'blurry', width: 1024, height: 768, steps: 8, cfg: 1.5, seed: 1234,
+    scheduler: null, denoise_strength: 0.4, use_gpu: null, show_preview: true, upscale: false,
+  };
+  window.ReactNativeWebView = { postMessage(raw) {
+    const request = JSON.parse(raw);
+    sent.push(request);
+    reply(request, 'on_generate_image_progress', {
+      status: 'Sampling', steps: 3, total_steps: 9, phase: 'sampling', phase_step: 2, phase_total: 8,
+      preview: 'data:image/jpeg;base64,cHJldmlldw==',
+    });
+    reply(request, 'on_generate_image_response', {
+      image_data_base64: 'data:image/png;base64,cmVzdWx0', model_id: 'dit', settings: used,
+    });
+  } };
+  const result = await new LaylaSDK().images.generateImage(
+    'Repaint the sky', (...args) => progress.push(args), 'data:image/png;base64,YmFzZQ==', 'dit', {
+      negativePrompt: 'blurry', width: 1024, height: 768, steps: 8, cfg: 1.5, seed: -1,
+      scheduler: null, denoiseStrength: 0.4, mask: 'data:image/png;base64,bWFzaw==',
+      useGpu: undefined, showPreview: true, upscale: false,
+      onGenerated: (info) => generated.push(info),
+    },
+  );
+  assert.deepEqual(sent[0].data, {
+    prompt: 'Repaint the sky', img2img_base64: 'data:image/png;base64,YmFzZQ==', model_id: 'dit',
+    negative_prompt: 'blurry', width: 1024, height: 768, steps: 8, cfg: 1.5, seed: -1,
+    scheduler: null, denoise_strength: 0.4, mask_base64: 'data:image/png;base64,bWFzaw==',
+    show_preview: true, upscale: false,
+  });
+  assert.deepEqual(progress, [['Sampling', 3, 9, {
+    phase: 'sampling', phaseStep: 2, phaseTotal: 8, preview: 'data:image/jpeg;base64,cHJldmlldw==',
+  }]]);
+  assert.deepEqual(generated, [{ modelId: 'dit', settings: used }]);
+  assert.equal(result, 'data:image/png;base64,cmVzdWx0');
+});
+
+test('an older host gets no settings fields and never calls onGenerated', { timeout: 1000 }, async () => {
+  const sent = [];
+  const progress = [];
+  let generated = 0;
+  window.ReactNativeWebView = { postMessage(raw) {
+    const request = JSON.parse(raw);
+    sent.push(request);
+    reply(request, 'on_generate_image_progress', { status: 'Generating', steps: 1, total_steps: 4 });
+    reply(request, 'on_generate_image_response', { image_data_base64: 'old' });
+  } };
+  const result = await new LaylaSDK().images.generateImage('Draw', (...args) => progress.push(args), undefined, undefined, {
+    onGenerated: () => { generated++; },
+  });
+  assert.deepEqual(sent[0].data, { prompt: 'Draw' });
+  assert.deepEqual(progress, [['Generating', 1, 4, { phase: null, phaseStep: 0, phaseTotal: 0, preview: null }]]);
+  assert.equal(generated, 0);
+  assert.equal(result, 'old');
+});
+
+test('the mock applies requested settings over the model settings and lists capabilities', { timeout: 2000 }, async () => {
+  mock = installLaylaMock({ latencyMs: 0 });
+  const images = new LaylaSDK().images;
+  const models = await images.getImageGenerationModels();
+  assert.ok(models.every((model) => model.capabilities && model.settings));
+  const quality = models.find((model) => model.id === 'mock-image-model-quality');
+  const previews = [];
+  let info;
+  await images.generateImage('Draw', (_s, _a, _b, details) => previews.push(details.preview), undefined, quality.id, {
+    steps: 30, seed: 7, showPreview: true, onGenerated: (generated) => { info = generated; },
+  });
+  assert.equal(info.modelId, quality.id);
+  assert.deepEqual(info.settings, { ...quality.settings, steps: 30, seed: 7, show_preview: true });
+  assert.ok(previews.length > 0 && previews.every((preview) => preview.startsWith('data:image/')));
 });
