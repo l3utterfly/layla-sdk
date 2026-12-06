@@ -13,6 +13,7 @@ import {
   type LaylaDecisionAnswer,
   type LaylaDecisionQuestion,
   type NeoDragonProgress,
+  type NightmareMobileGenerateVideoOptions,
   type NightmareMobileProgress,
 } from "../../../src/index";
 import type { LaylaMockHandle } from "../../../src/mock";
@@ -1794,56 +1795,119 @@ ${reply}`);
       {
         id: "nightmareMobile.getModels",
         name: "nightmareMobile.getModels",
-        desc: "Lists WAN video models with download state and advisory UI capabilities.",
+        desc: "Lists WAN video models with download state, limits and (once downloaded) saved settings.",
         weight: "safe",
         run: async ({ layla, signal, log }) => {
           const models = await layla.nightmareMobile.getModels({ signal });
           assert(Array.isArray(models), "expected an array");
           assert(models.every((model) => typeof model.id === "string" && typeof model.downloaded === "boolean"),
             "expected every model to have id and downloaded");
-          log(models.map((model) => `${model.id}: ${model.downloaded ? "downloaded" : "not downloaded"}`).join("\n") || "No WAN models listed.");
+          log(models.map((model) => [
+            `${model.id}: ${model.downloaded ? "downloaded" : "not downloaded"}`,
+            `  limits: ${model.min_size}-${model.max_size}px step ${model.size_multiple}, max ${model.max_area}px, max_frames ${model.max_frames ?? "?"}, control ${model.control_frames ?? "?"}, preview ${model.preview ?? "?"}`,
+            `  saved settings: ${model.settings === undefined ? "(not reported: older host)" : JSON.stringify(model.settings)}`,
+          ].join("\n")).join("\n") || "No WAN models listed.");
           const selected = models.find((model) => model.id === WAN_VIDEO_MODEL_ID);
-          return `${models.length} models; ${WAN_VIDEO_MODEL_ID}: ${selected?.downloaded ? "downloaded" : "not installed"}`;
+          if (selected?.downloaded && selected.settings !== undefined) {
+            // A downloaded model on a current host reports its saved settings and preview support.
+            assert(selected.settings !== null, `${WAN_VIDEO_MODEL_ID} is downloaded but reports no saved settings`);
+            assert(typeof selected.preview === "boolean", `${WAN_VIDEO_MODEL_ID} is downloaded but reports no preview support`);
+            assert(selected.max_frames === selected.trained_fps * selected.max_duration + 1, "unexpected max_frames");
+          }
+          const reported = selected?.settings === undefined ? "no settings (older host)" : "settings reported";
+          return `${models.length} models; ${WAN_VIDEO_MODEL_ID}: ${selected?.downloaded ? "downloaded" : "not installed"}; ${reported}`;
         },
       },
       {
         id: "nightmareMobile.generateVideo",
-        name: "nightmareMobile.generateVideo (+image, progress)",
-        desc: "Animates the bundled apple image with wan22_ti2v_turbo at 512x320, 25 frames, 24 fps.",
+        name: "nightmareMobile.generateVideo (+image, progress, settings)",
+        desc: "Animates the bundled apple image with wan22_ti2v_turbo at 512x320, 25 frames, 24 fps. On current hosts it sends an off-grid height and frame count (to be rounded), a negative prompt, start image strength and previews, plus settings the model cannot use (to be ignored), and checks the settings reported back.",
         weight: "heavy",
         noTimeout: true,
-        run: async ({ layla, signal, log }) => {
+        run: async ({ layla, mock, signal, log }) => {
           log(`model: ${WAN_VIDEO_MODEL_ID}`);
           const models = await layla.nightmareMobile.getModels({ signal });
-          if (!models.some((model) => model.id === WAN_VIDEO_MODEL_ID && model.downloaded)) {
+          const model = models.find((entry) => entry.id === WAN_VIDEO_MODEL_ID && entry.downloaded);
+          if (!model) {
             return skip(`Download ${WAN_VIDEO_MODEL_ID} in Nightmare Mobile before running this check.`);
           }
           const imageDataBase64 = await appleDataUri(signal, log);
           const ticks: NightmareMobileProgress[] = [];
-          log("request: 512x320, 25 frames @ 24 fps, seed 42; bundled apple as start image");
+          let previews = 0;
+          // Older hosts report no settings, check nothing and reject the new options,
+          // so they get the exact values only.
+          const current = model.settings !== undefined;
+          log(`saved settings: ${current ? JSON.stringify(model.settings) : "(not reported: older host)"}`);
+          const showPreview = current && model.preview === true;
+          const options: NightmareMobileGenerateVideoOptions = current
+            ? {
+                width: 512,
+                // The host rounds these to 320 (size step 32) and 25 (4n + 1); the mock does not.
+                height: mock ? 320 : 330,
+                frames: mock ? 25 : 24,
+                fps: 24,
+                seed: 42,
+                negativePrompt: "blurry, distorted",
+                denoiseStrength: 0.8,
+                showPreview: showPreview || undefined,
+                // Settings wan22_ti2v_turbo cannot use: the host must ignore them.
+                vaceStrength: model.control_frames ? undefined : 0.5,
+                endImageDataBase64: model.end_image ? undefined : imageDataBase64,
+              }
+            : { width: 512, height: 320, frames: 25, fps: 24, seed: 42 };
+          log(`request: ${JSON.stringify({ ...options, endImageDataBase64: options.endImageDataBase64 ? "(apple)" : undefined })}; bundled apple as start image`);
           const result = await layla.nightmareMobile.generateVideo(
             WAN_VIDEO_MODEL_ID,
             "The apple gently turns on the wooden table beside the blue mug, subtle natural motion, fixed camera.",
             {
-              width: 512, height: 320, frames: 25, fps: 24, seed: 42,
+              ...options,
               imageDataBase64, signal,
-              onProgress: (progress) => ticks.push(progress),
+              onProgress: (progress) => {
+                if (progress.preview) previews += 1;
+                ticks.push({ ...progress, preview: progress.preview ? "(data URI)" : progress.preview });
+              },
             },
           );
           assert(result.model_id === WAN_VIDEO_MODEL_ID, "unexpected WAN model in result");
           assert(result.video_data_base64.startsWith("data:video/mp4;base64,") && result.video_data_base64.length > "data:video/mp4;base64,".length,
             "expected a non-empty MP4 data URI");
-          assert(result.width === 512 && result.height === 320, "unexpected video dimensions");
-          assert(result.frame_count === 25 && result.fps === 24, "unexpected frame count or FPS");
+          assert(result.width === 512 && result.height === 320, `unexpected video dimensions ${result.width}x${result.height}`);
+          assert(result.frame_count === 25 && result.fps === 24, `unexpected frame count or FPS (${result.frame_count} @ ${result.fps})`);
           assert(typeof result.seed === "string" && result.seed === "42", "expected resolved seed string 42");
           assert(result.duration_ms > 0 && result.generation_time_ms >= 0, "invalid video timing metadata");
           assert(ticks.length > 0, "no WAN progress events received");
-          log(`progress: ${ticks.length} events — ${[...new Set(ticks.map((tick) => tick.stage))].join(", ")}`);
+          log(`progress: ${ticks.length} events — ${[...new Set(ticks.map((tick) => tick.stage))].join(", ")}; ${previews} previews`);
           log(ticks.slice(0, 20).map((tick) => tick.stage === "sampling"
-            ? `  sampling pass ${tick.pass}/${tick.total_passes}, step ${tick.step}/${tick.total_steps}`
+            ? `  sampling pass ${tick.pass}/${tick.total_passes}, step ${tick.step}/${tick.total_steps}${tick.preview ? " +preview" : ""}`
             : tick.stage === "encoding" ? `  encoding frame ${tick.frame}/${tick.total_frames}` : `  ${tick.stage}`).join("\n"));
           log(`result: ${result.width}x${result.height}, ${result.frame_count} frames @ ${result.fps} fps; seed ${result.seed}; ${result.duration_ms}ms; generated in ${result.generation_time_ms}ms`);
-          return `${WAN_VIDEO_MODEL_ID}; ${result.width}x${result.height}, ${result.frame_count} frames @ ${result.fps} fps, ${ticks.length} progress events`;
+
+          let detail = "exact values (older host)";
+          if (current) {
+            const used = result.settings;
+            assert(used, "the host listed saved settings but did not report the settings used");
+            log(`reported settings: ${JSON.stringify(used)}`);
+            assert(used.width === 512 && used.height === 320, `reported size ${used.width}x${used.height}, expected 512x320`);
+            assert(used.frames === 25 && used.fps === 24, `reported ${used.frames} frames @ ${used.fps} fps, expected 25 @ 24`);
+            assert(String(used.seed) === "42", `reported seed ${used.seed}`);
+            assert(used.negative_prompt === "blurry, distorted", "reported negative prompt does not match");
+            assert(used.denoise_strength === 0.8, `reported start image strength ${used.denoise_strength}`);
+            if (showPreview) {
+              assert(used.show_preview === true, "previews were requested but not turned on");
+              if (!mock) assert(previews > 0, "previews were requested but none arrived");
+            }
+            // The mock applies every option; only the host ignores unusable ones.
+            if (!mock && options.vaceStrength !== undefined) {
+              assert(used.vace_strength === null, `vaceStrength on a non-control model was not ignored (${used.vace_strength})`);
+            }
+            detail = [
+              "size and frames rounded",
+              showPreview ? `${previews} previews` : "no preview support",
+              options.vaceStrength !== undefined ? "vaceStrength ignored" : null,
+              options.endImageDataBase64 ? "end image ignored" : null,
+            ].filter(Boolean).join(", ");
+          }
+          return `${WAN_VIDEO_MODEL_ID}; ${result.width}x${result.height}, ${result.frame_count} frames @ ${result.fps} fps, ${ticks.length} progress events; ${detail}`;
         },
       },
       {

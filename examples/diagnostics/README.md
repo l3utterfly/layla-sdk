@@ -167,10 +167,18 @@ The media group includes these pinned-model checks:
   `referenceImages`, asking to turn the red apple green while retaining the blue
   mug and composition. This uses native reference conditioning, without an
   img2img base image.
-- **nightmareMobile.getModels** — safe; lists model IDs and downloaded state.
-- **nightmareMobile.generateVideo (+image, progress)** — **heavy**, using
-  `wan22_ti2v_turbo`. Animates the same apple image at 512x320, 25 frames, 24 FPS,
-  seed 42. Verifies the MP4 data URI, returned metadata, and phase progress.
+- **nightmareMobile.getModels** — safe; lists model IDs, downloaded state,
+  limits and saved settings, and checks a downloaded `wan22_ti2v_turbo` reports
+  its settings, preview support and `max_frames` on current hosts.
+- **nightmareMobile.generateVideo (+image, progress, settings)** — **heavy**,
+  using `wan22_ti2v_turbo`. Animates the same apple image at 512x320, 25 frames,
+  24 FPS, seed 42. On current hosts it asks for a 330 px height and 24 frames
+  (rounded to 320 and 25), a negative prompt, start image strength 0.8 and
+  previews, plus a `vaceStrength` and an end image the model cannot use, and
+  checks the reported `settings`: rounded size and frames, the applied values,
+  previews received, and the unusable settings ignored. Older hosts get the
+  exact values only. Verifies the MP4 data URI, returned metadata, and phase
+  progress either way.
 
 Both heavy checks are excluded from **Run all** unless **include heavy** is
 enabled, and are exempt from the watchdog. They skip with the exact model ID
