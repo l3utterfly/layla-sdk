@@ -309,3 +309,50 @@ test(
     await assert.rejects(resource.generateVideo('chosen', 'Waves'), LaylaError);
   },
 );
+
+test('forwards vaceStrength, showPreview and null settings, and passes previews and settings through', { timeout: 2000 }, async () => {
+  const sent = [];
+  const progress = [];
+  const settings = {
+    negative_prompt: '', width: 640, height: 352, frames: 49, fps: 12, seed: '7',
+    denoise_strength: null, vace_strength: null, show_preview: true,
+  };
+  window.ReactNativeWebView = { postMessage(raw) {
+    const request = JSON.parse(raw);
+    sent.push(request);
+    reply(request, 'on_nightmaremobile_generate_video_progress', {
+      stage: 'sampling', pass: 1, total_passes: 1, step: 1, total_steps: 4,
+      preview: 'data:image/png;base64,cHJldmlldw==',
+    });
+    reply(request, 'on_nightmaremobile_generate_video_response', { ...result, settings });
+  } };
+  const generated = await new NightmareMobile().generateVideo('chosen', 'Waves', {
+    width: 640, height: null, frames: 49, vaceStrength: 0.5, showPreview: true,
+    onProgress: (event) => progress.push(event),
+  });
+  assert.deepEqual(sent[0].data, {
+    model_id: 'chosen', prompt: 'Waves', width: 640, height: null, frames: 49,
+    vace_strength: 0.5, show_preview: true,
+  });
+  assert.equal(progress[0].preview, 'data:image/png;base64,cHJldmlldw==');
+  assert.deepEqual(generated.settings, settings);
+});
+
+test('the mock lists saved settings and reports the settings a run used', { timeout: 2000 }, async () => {
+  mock = installLaylaMock({ latencyMs: 0 });
+  const client = new LaylaSDK().nightmareMobile;
+  const [model] = await client.getModels();
+  assert.equal(model.max_frames, 121);
+  assert.equal(model.preview, true);
+  assert.equal(model.settings.width, 1280);
+  const previews = [];
+  const generated = await client.generateVideo(model.id, 'Waves', {
+    width: 640, height: 352, seed: 42, showPreview: true,
+    onProgress: (event) => event.preview && previews.push(event.preview),
+  });
+  assert.equal(previews.length, 1);
+  assert.deepEqual(
+    { width: generated.settings.width, height: generated.settings.height, seed: generated.settings.seed, frames: generated.settings.frames },
+    { width: 640, height: 352, seed: '42', frames: 121 },
+  );
+});

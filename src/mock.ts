@@ -961,13 +961,17 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
       start_image: 'optional', end_image: false,
       size_presets: [{ width: 1280, height: 704 }], size_multiple: 32,
       min_size: 320, max_size: 1280, max_area: 1280 * 704, trained_fps: 24,
-      max_duration: 5, frame_options: [25, 49, 73, 97, 121], fps_options: [8, 12, 16, 24] },
+      max_duration: 5, frame_options: [25, 49, 73, 97, 121], fps_options: [8, 12, 16, 24],
+      max_frames: 121, control_frames: false, preview: true,
+      settings: { negative_prompt: '', width: 1280, height: 704, frames: 121, fps: 24, seed: -1,
+        denoise_strength: null, vace_strength: null, show_preview: false } },
     { id: 'wan22_i2v_a14b', name: 'Mock Wan 2.2 I2V A14B',
       description: 'An unavailable sample model.', downloaded: false,
       start_image: 'required', end_image: true,
       size_presets: [{ width: 1280, height: 720 }], size_multiple: 16,
       min_size: 320, max_size: 1280, max_area: 1280 * 720, trained_fps: 16,
-      max_duration: 3, frame_options: [17, 33, 49], fps_options: [8, 12, 16, 24] },
+      max_duration: 3, frame_options: [17, 33, 49], fps_options: [8, 12, 16, 24],
+      max_frames: 49, control_frames: false, preview: null, settings: null },
   ] satisfies MockNightmareMobileModel[];
 
   // The single in-flight generation, mirroring the SDK's one-active-job model.
@@ -1479,19 +1483,34 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
         reportProgress({ stage: 'loading' });
         reportProgress({ stage: 'preparing' });
         await delay(latencyMs);
-        reportProgress({ stage: 'sampling', pass: 1, total_passes: 1, step: 1, total_steps: 4 });
+        // Requested settings override the saved ones; the mock does not apply the model's limits.
+        const saved = model.settings;
+        const showPreview = data.show_preview ?? saved?.show_preview ?? false;
+        reportProgress({
+          stage: 'sampling', pass: 1, total_passes: 1, step: 1, total_steps: 4,
+          ...(showPreview ? { preview: MOCK_IMAGE_PREVIEW } : {}),
+        });
         reportProgress({ stage: 'decoding' });
-        const frameCount = data.frames ?? model.frame_options[0] ?? 25;
-        const fps = data.fps ?? model.trained_fps;
+        const frameCount = data.frames ?? saved?.frames ?? model.frame_options[0] ?? 25;
+        const fps = data.fps ?? saved?.fps ?? model.trained_fps;
+        const width = data.width ?? saved?.width ?? model.size_presets[0]?.width ?? 1280;
+        const height = data.height ?? saved?.height ?? model.size_presets[0]?.height ?? 704;
+        const requestedSeed = data.seed ?? saved?.seed ?? -1;
+        const seed = String(requestedSeed) === '-1' ? '1234' : String(requestedSeed);
         reportProgress({ stage: 'encoding', frame: frameCount, total_frames: frameCount });
         reportProgress({ stage: 'saving' });
         result = {
           model_id: data.model_id, video_data_base64: mockVideoDataUri,
-          seed: data.seed === undefined || String(data.seed) === '-1' ? '1234' : String(data.seed),
-          width: data.width ?? model.size_presets[0]?.width ?? 1280,
-          height: data.height ?? model.size_presets[0]?.height ?? 704,
+          seed, width, height,
           frame_count: frameCount, fps, duration_ms: Math.round(frameCount / fps * 1000),
           generation_time_ms: 2 * latencyMs,
+          settings: {
+            negative_prompt: data.negative_prompt ?? saved?.negative_prompt ?? '',
+            width, height, frames: frameCount, fps, seed,
+            denoise_strength: data.denoise_strength ?? saved?.denoise_strength ?? null,
+            vace_strength: data.vace_strength ?? saved?.vace_strength ?? null,
+            show_preview: showPreview,
+          },
         };
       }
       reply({ event: 'on_nightmaremobile_generate_video_response', data: result });

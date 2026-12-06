@@ -2011,16 +2011,21 @@ for (const model of models) {
 Each model has `id`, `name`, `description`, `downloaded`, `start_image`
 (`'none' | 'optional' | 'required'`), `end_image`, `size_presets` (width/height
 pairs), `size_multiple`, `min_size`, `max_size`, `max_area`, `trained_fps`,
-`max_duration`, `frame_options`, and `fps_options`. Capability fields and limits
-describe the mini-app UI; they are advisory and are not enforced on API inputs.
+`max_duration`, `frame_options`, and `fps_options`. Current hosts add
+`max_frames`, `control_frames` (whether `vaceStrength` applies), `preview`
+(whether `showPreview` works; `null` until downloaded) and `settings`
+(`LaylaNightmareMobileSettings`, the settings saved in Nightmare Mobile, used
+for omitted options; `null` until downloaded). `generateVideo` applies these
+limits to requested options, ignoring ones that do not fit.
 Listing takes optional `RequestOptions` and runs independently of generation.
 
 ## `layla.nightmareMobile.generateVideo(modelId, prompt, options?)`
 
-Generates a WAN MP4 with a downloaded model. The host reads the latest UI-saved
-`sdcpp.json` on every request and applies only supplied public options. Omitted
+Generates a WAN MP4 with a downloaded model. The host starts from the model's
+settings saved in Nightmare Mobile on every request and applies the supplied
+options for that run only; API runs never change the saved settings. Omitted
 values, including saved start/end images, preview, LoRAs, and sampling settings,
-are inherited from that file. The generated clip also remains in the host's
+come from the saved settings. The generated clip also remains in the host's
 Nightmare Mobile history.
 
 ```ts
@@ -2044,33 +2049,42 @@ videoElement.src = result.video_data_base64;
 
 | Option | Meaning / wire field |
 | --- | --- |
-| `negativePrompt?: string` | `negative_prompt`; empty string explicitly clears the saved negative prompt |
-| `width?: number`, `height?: number` | Positive integer pixel dimensions; each omitted side keeps its saved value |
-| `frames?: number` | Positive integer frame count; forwarded exactly without duration conversion |
-| `fps?: number` | Positive finite playback FPS; forwarded independently of frames |
-| `seed?: number \| string` | `-1` for random, otherwise an unsigned 64-bit integer; use decimal strings for large values |
-| `imageDataBase64?: string` | `image_data_base64`, a base64 image data URI including its prefix |
-| `endImageDataBase64?: string` | `end_image_data_base64`, a base64 image data URI including its prefix |
-| `denoiseStrength?: number` | Finite `denoise_strength` |
+| `negativePrompt?: string \| null` | `negative_prompt`; empty string clears the saved negative prompt for this run |
+| `width?: number \| null`, `height?: number \| null` | Integers from `min_size` through `max_size`, rounded to `size_multiple`. One side alone is fitted with the saved other side within `max_area`; two sides over `max_area` keep the saved size |
+| `frames?: number \| null` | 1 through `max_frames`, rounded to the 4n + 1 frames Wan generates; independent of fps |
+| `fps?: number \| null` | Playback rate, 1 through 60; independent of frames |
+| `seed?: number \| string \| null` | `-1` for random, otherwise an unsigned 64-bit integer; use decimal strings for large values |
+| `imageDataBase64?: string` | `image_data_base64`, a base64 image data URI including its prefix; ignored by text-only models (`start_image: 'none'`) |
+| `endImageDataBase64?: string` | `end_image_data_base64`, a base64 image data URI including its prefix; ignored without `end_image` |
+| `denoiseStrength?: number \| null` | `denoise_strength`, 0 through 1; ignored by text-only models |
+| `vaceStrength?: number \| null` | `vace_strength`, control strength 0 or above; models with `control_frames` only |
+| `showPreview?: boolean \| null` | `show_preview`; models with `preview` only. Sampling progress then carries preview frames; previews slow sampling down |
 | `onProgress?: NightmareMobileProgressListener` | Receives phase updates while generation runs |
 | `signal?: AbortSignal` | Reject the local request with `LaylaAbortError` |
 
 There are no duration or aspect-ratio request options; use `frames`/`fps` and
 `width`/`height`. LoRA, sampler, step count, CFG, and sigma controls are not
-exposed by this API. Neither the SDK nor the host rejects inputs based on the
-catalog's model capability limits. The host applies basic type/value checks;
-the engine determines support and may reject a request it cannot execute.
+exposed by this API. An omitted or `null` option uses the saved value, and so
+does an option that is invalid, outside the model's limits, or that the model
+cannot use: the host ignores it rather than rejecting, as it does unknown
+fields. A model's listed `settings`, mapped onto these options, always apply.
+Still rejected with `LaylaError`: an unknown, hidden or uninstalled model, an
+empty prompt, and malformed image data URIs. Older Layla builds pass options to
+the engine unchecked and reject `null` values and `vaceStrength`/`showPreview`.
 
 The result is `NightmareMobileGenerateVideoResult`: `model_id`,
 `video_data_base64` (including `data:video/mp4;base64,`), `seed` (a decimal string),
-`width`, `height`, `frame_count`, `fps`, `duration_ms`, and `generation_time_ms`.
-Keep the string seed intact to preserve 64-bit precision.
+`width`, `height`, `frame_count`, `fps`, `duration_ms`, `generation_time_ms`,
+and on current hosts `settings` (`LaylaNightmareMobileSettings`), the settings
+the run used with the seed resolved. Compare it with the request to see which
+options were ignored. Keep the string seed intact to preserve 64-bit precision.
 
 `NightmareMobileProgress` has a `stage` (`loading`, `preparing`, `sampling`,
 `decoding`, `encoding`, or `saving`). Sampling includes `pass`, `total_passes`,
 `step`, `total_steps`; encoding includes `frame`, `total_frames`. Steps restart
 per expert pass, and other stages are indeterminate. There is no overall
-fraction or preview image in the progress event. Progress is TypeScript-only;
+fraction. With `showPreview`, a sampling event carries `preview`, the newest
+preview frame as a data URI, whenever a new one is ready. Progress is TypeScript-only;
 the terminal model and video responses are in the base protocol.
 
 Generations serialize in one lane; model listing is independent. Aborting an

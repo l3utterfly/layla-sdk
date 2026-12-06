@@ -1120,7 +1120,7 @@ synchronized.
 ## Nightmare Mobile Video Generation
 
 Use `layla.nightmareMobile.getModels(options?)` to list WAN model IDs, download
-state, and advisory UI capabilities. Select a model with `downloaded: true`;
+state, limits, and (once downloaded) saved `settings`. Select a model with `downloaded: true`;
 the catalog also includes models not yet downloaded and follows the host's
 content visibility settings.
 
@@ -1142,19 +1142,26 @@ videoElement.src = result.video_data_base64;
 ```
 
 `NightmareMobileGenerateVideoOptions` also accepts `negativePrompt`, `seed`,
-`imageDataBase64`, `endImageDataBase64`, `denoiseStrength`, and `signal`. Image
-inputs are base64 data URIs. Use decimal strings for large seeds; the resolved
-seed is always a string. Supply pixel `width`/`height` and `frames`/`fps`; no
-aspect-ratio, duration, LoRA, sampler, step, CFG, or sigma options are exposed.
+`imageDataBase64`, `endImageDataBase64`, `denoiseStrength`, `vaceStrength`,
+`showPreview`, and `signal`. Image inputs are base64 data URIs. Use decimal
+strings for large seeds; the resolved seed is always a string. Supply pixel
+`width`/`height` and `frames`/`fps`; no aspect-ratio, duration, LoRA, sampler,
+step, CFG, or sigma options are exposed.
 
-The host reads the latest UI-saved `sdcpp.json` for each run. Only supplied
-controls override it, so omitted settings (including start/end images and
-preview settings) are inherited. Capability flags, presets and limits describe
-the UI; do not reject API inputs based on them. The host performs basic type and
-value checks, while the engine determines what can run.
+Each run starts from the model's saved Nightmare Mobile settings (`settings` in
+`getModels()`), overridden by the supplied options for that run only; API runs
+never change the saved settings. The host applies the listed limits: sizes are
+rounded to `size_multiple` within `min_size`/`max_size`/`max_area`, frames to
+4n + 1 up to `max_frames`, fps 1 through 60. Invalid, out-of-limit or unusable
+options (`vaceStrength` without `control_frames`, `showPreview` without
+`preview`, images the model takes none of) and unknown fields are ignored, not
+rejected; compare the result's `settings` with the request. An unknown or
+uninstalled model, an empty prompt and malformed image data URIs still reject.
+Older hosts pass options unchecked and reject `null` and the two new options.
 
 Progress uses `stage`; sampling adds `pass`, `total_passes`, `step`,
-`total_steps`, and encoding adds `frame`, `total_frames`. Steps restart per pass;
+`total_steps` (and `preview`, a data URI, with `showPreview`), and encoding adds
+`frame`, `total_frames`. Steps restart per pass;
 there is no overall progress fraction. Generation calls queue; model listing is
 independent. Aborting rejects locally and does not stop native generation; the
 lane releases on the terminal response. Successful clips also remain in the

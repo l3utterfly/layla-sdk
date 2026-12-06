@@ -10,7 +10,7 @@ import type {
 } from '../protocol';
 import type { LaylaApiEvent_onNightmareMobileGenerateVideoProgress } from '../typescript-protocol';
 
-/** One catalog model, its download state, and advisory UI capabilities. */
+/** One catalog model, its download state, limits and (once downloaded) saved settings. */
 export type NightmareMobileModel = LaylaApiEvent_onNightmareMobileGetModelsResponse['data'][number];
 export type NightmareMobileProgress = LaylaApiEvent_onNightmareMobileGenerateVideoProgress['data'];
 export type NightmareMobileProgressListener = (progress: NightmareMobileProgress) => void;
@@ -19,20 +19,35 @@ export type NightmareMobileGenerateVideoResult =
 
 type VideoData = LaylaApiNightmareMobileGenerateVideo['data'];
 
-/** Supplied values override the latest UI-saved sdcpp.json; omitted values are inherited. */
+/**
+ * Supplied values override the model's saved Nightmare Mobile settings for this
+ * run only; omitted values use the saved ones. A value that is invalid, outside
+ * the model's limits (see {@link NightmareMobileModel}) or that the model cannot
+ * use is ignored and the saved value used instead; the result's `settings` show
+ * what was used. Older Layla builds reject `null` values and the
+ * `vaceStrength`/`showPreview` options, and pass other values unchecked.
+ */
 export interface NightmareMobileGenerateVideoOptions extends RequestOptions {
   negativePrompt?: VideoData['negative_prompt'];
-  width?: number;
-  height?: number;
-  frames?: number;
-  fps?: number;
+  /** From `min_size` through `max_size`, rounded to `size_multiple`; one side alone is fitted within `max_area`. */
+  width?: VideoData['width'];
+  height?: VideoData['height'];
+  /** 1 through `max_frames`, rounded to 4n + 1. */
+  frames?: VideoData['frames'];
+  /** 1 through 60. */
+  fps?: VideoData['fps'];
   /** -1 for random. Use a decimal string for seeds beyond JavaScript's safe integer range. */
   seed?: VideoData['seed'];
-  /** Base64 image data URI; omit to retain the UI-saved start image. */
+  /** Base64 image data URI; omit to use the saved start image. Ignored by text-only models. */
   imageDataBase64?: VideoData['image_data_base64'];
-  /** Base64 image data URI; omit to retain the UI-saved end image. */
+  /** Base64 image data URI; omit to use the saved end image. Ignored by models without end images. */
   endImageDataBase64?: VideoData['end_image_data_base64'];
+  /** 0 through 1: how far the video may move away from the start image. */
   denoiseStrength?: VideoData['denoise_strength'];
+  /** Control strength, 0 or above; models with `control_frames` only. */
+  vaceStrength?: VideoData['vace_strength'];
+  /** Receive preview frames as data URIs in `onProgress`; models with `preview` only. Slows sampling. */
+  showPreview?: VideoData['show_preview'];
   onProgress?: NightmareMobileProgressListener;
 }
 
@@ -91,7 +106,11 @@ class NightmareMobileSink implements BridgeSink {
 
 /** Nightmare Mobile WAN model discovery and text/image-to-video generation. */
 export class NightmareMobile {
-  /** Includes models not yet downloaded. Capabilities describe the UI and do not constrain API inputs. */
+  /**
+   * Includes models not yet downloaded. The limits are the ones generateVideo
+   * applies; current hosts also report `max_frames`, `control_frames`,
+   * `preview` and the saved `settings` (null until a model is downloaded).
+   */
   getModels(options: RequestOptions = {}): Promise<NightmareMobileModel[]> {
     return oneShot<NightmareMobileModel[]>(
       { cmd: 'nightmaremobile_get_models', data: null },
@@ -102,11 +121,14 @@ export class NightmareMobile {
   }
 
   /**
-   * Generate an MP4 using a downloaded model's latest UI-saved configuration.
-   * Only supplied public controls are forwarded; LoRAs and sampling stay in the
-   * saved config. Model capabilities are advisory, with basic validation on the
-   * host. The result includes a ready-to-use MP4 data URI and a string seed.
-   * Aborting rejects locally; native generation continues until its terminal event.
+   * Generate an MP4 using a downloaded model's saved Nightmare Mobile settings,
+   * overridden by the supplied options for this run only; the saved settings
+   * are not changed. LoRAs and sampling always come from the saved settings.
+   * Invalid or unusable options are ignored rather than rejected (see
+   * {@link NightmareMobileGenerateVideoOptions}). The result includes a
+   * ready-to-use MP4 data URI, a string seed and, on current hosts, the
+   * `settings` used. Aborting rejects locally; native generation continues
+   * until its terminal event.
    */
   generateVideo(
     modelId: string,
@@ -137,6 +159,8 @@ export class NightmareMobile {
           image_data_base64: options.imageDataBase64,
           end_image_data_base64: options.endImageDataBase64,
           denoise_strength: options.denoiseStrength,
+          vace_strength: options.vaceStrength,
+          show_preview: options.showPreview,
         },
       },
       sink,

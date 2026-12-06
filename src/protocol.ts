@@ -424,12 +424,38 @@ export interface LaylaApiNightmareMobileGetModels {
 }
 
 /**
+ * Nightmare Mobile generation settings for one model, as saved in Layla or as
+ * used by a run. `null` marks a value that is not set (the engine's default
+ * applies) or a setting the model cannot use.
+ */
+export interface LaylaNightmareMobileSettings {
+  negative_prompt: string;
+  width: number | null;
+  height: number | null;
+  frames: number | null;
+  fps: number | null;
+  /** -1 for random; otherwise an unsigned 64-bit integer, as a string when large. */
+  seed: number | string;
+  /** How far the video may move away from the start image; null for text-only models. */
+  denoise_strength: number | null;
+  /** Control strength; null except for control models. */
+  vace_strength: number | null;
+  /** Send preview frames on progress events; null when the model has no preview decoder. */
+  show_preview: boolean | null;
+}
+
+/**
  * Generate a WAN video using a downloaded Nightmare Mobile model. All options
  * not listed here (including LoRAs, sampling, steps, CFG and sigmas) come from
- * the latest UI-saved sdcpp.json. Only supplied API settings override that file;
- * omitted options, including saved start/end images and preview settings, are
- * inherited. Model capabilities and UI limits are advisory and are not enforced
- * on API inputs; the generation engine determines what it can run.
+ * the model's settings saved in Nightmare Mobile. Supplied settings override
+ * them for this run only; an API run never changes the saved settings.
+ *
+ * Omitted and null settings, and settings that are invalid, outside the model's
+ * limits (see `nightmaremobile_get_models`) or that the model cannot use, keep
+ * the saved value: the host ignores them rather than rejecting the request, and
+ * `settings` in the response show what was used. Unknown fields are ignored
+ * too. A missing, unknown or uninstalled model, an empty prompt and malformed
+ * image data URIs are still rejected.
  *
  * Binary inputs and the MP4 response are base64 data URIs. The host may emit
  * TypeScript-only on_nightmaremobile_generate_video_progress events; Python
@@ -442,22 +468,30 @@ export interface LaylaApiNightmareMobileGenerateVideo {
     model_id: string;
     /** Non-empty scene and motion description. */
     prompt: string;
-    negative_prompt?: string;
-    /** Positive integer pixel dimensions. Omitted sides retain their saved values. */
-    width?: number;
-    height?: number;
-    /** Any positive integer frame count. */
-    frames?: number;
-    /** Any positive, finite playback FPS. */
-    fps?: number;
+    negative_prompt?: string | null;
+    /**
+     * Integers from `min_size` through `max_size`, rounded to `size_multiple`.
+     * One side alone is fitted with the saved other side within `max_area`; two
+     * sides over `max_area` keep the saved size.
+     */
+    width?: number | null;
+    height?: number | null;
+    /** 1 through `max_frames`, rounded to the 4n + 1 frames Wan generates. */
+    frames?: number | null;
+    /** Playback rate, 1 through 60. */
+    fps?: number | null;
     /** -1 for random; otherwise an unsigned 64-bit integer. Use a string for large seeds. */
-    seed?: number | string;
-    /** Start image as a base64 image data URI. Omit to retain the saved start image. */
+    seed?: number | string | null;
+    /** Start image as a base64 image data URI. Omit to use the saved start image. Ignored by text-only models. */
     image_data_base64?: string;
-    /** Final image as a base64 image data URI. Omit to retain the saved end image. */
+    /** Final image as a base64 image data URI. Omit to use the saved end image. Ignored by models without end images. */
     end_image_data_base64?: string;
-    /** Finite denoise strength; forwarded without model capability checks. */
-    denoise_strength?: number;
+    /** 0 through 1: how far the video may move away from the start image. */
+    denoise_strength?: number | null;
+    /** Control strength, 0 or above; control models only (`control_frames`). */
+    vace_strength?: number | null;
+    /** Send preview frames on progress events; models with `preview` only. Previews slow sampling down. */
+    show_preview?: boolean | null;
   };
 }
 
@@ -1514,7 +1548,10 @@ export interface LaylaApiEvent_onNeodragonGenerateVideoResponse {
   };
 }
 
-/** Available Nightmare Mobile models and advisory UI capabilities/limits, not enforced on API inputs. */
+/**
+ * Available Nightmare Mobile models with their limits, which
+ * `nightmaremobile_generate_video` applies to requested settings.
+ */
 export interface LaylaApiEvent_onNightmareMobileGetModelsResponse {
   event: 'on_nightmaremobile_get_models_response';
   data: {
@@ -1536,6 +1573,14 @@ export interface LaylaApiEvent_onNightmareMobileGetModelsResponse {
     /** The frame counts offered by the UI for whole-second lengths. */
     frame_options: number[];
     fps_options: number[];
+    /** The most frames a clip may have. Absent from older hosts. */
+    max_frames?: number;
+    /** Takes control frames, so `vace_strength` applies. Absent from older hosts. */
+    control_frames?: boolean;
+    /** Can send preview frames (`show_preview`); null until downloaded. Absent from older hosts. */
+    preview?: boolean | null;
+    /** The settings saved for the model; null until downloaded. Absent from older hosts. */
+    settings?: LaylaNightmareMobileSettings | null;
   }[];
 }
 
@@ -1554,6 +1599,8 @@ export interface LaylaApiEvent_onNightmareMobileGenerateVideoResponse {
     fps: number;
     duration_ms: number;
     generation_time_ms: number;
+    /** The settings the run used, with a random seed resolved. Absent from older hosts. */
+    settings?: LaylaNightmareMobileSettings;
   };
 }
 

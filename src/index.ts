@@ -30,6 +30,7 @@ export type {
   LaylaImageGenScheduler,
   LaylaImageGenSettings,
   LaylaImageGenCapabilities,
+  LaylaNightmareMobileSettings,
   LaylaCharacter,
   TavernCardV2,
   TavernCharacterBook,

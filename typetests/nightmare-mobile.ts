@@ -11,6 +11,7 @@ import {
   type LaylaApiEvent_onNightmareMobileGetModelsResponse,
   type LaylaApiEvent_onNightmareMobileGenerateVideoResponse,
   type LaylaApiEvent_onNightmareMobileGenerateVideoProgress,
+  type LaylaNightmareMobileSettings,
 } from '../src';
 
 const resource: NightmareMobile = new LaylaSDK().nightmareMobile;
@@ -69,3 +70,28 @@ resource.generateVideo('chosen', 'Waves', { frames: '200' });
 // @ts-expect-error The resolved seed is a decimal string, not a number.
 const numericSeed: number = videoResponse.data.seed;
 void numericSeed;
+
+// Settings added with limits and ignore-invalid handling.
+const extended: NightmareMobileGenerateVideoOptions = {
+  width: null,
+  height: 352,
+  frames: null,
+  vaceStrength: 0.5,
+  showPreview: true,
+  onProgress: (progress) => {
+    const preview: string | null | undefined = progress.preview;
+    void preview;
+  },
+};
+void resource.generateVideo('chosen', 'Waves', extended).then((result) => {
+  const used: LaylaNightmareMobileSettings | undefined = result.settings;
+  void used?.show_preview;
+});
+void resource.getModels().then(([model]) => {
+  const saved: LaylaNightmareMobileSettings | null | undefined = model?.settings;
+  const maxFrames: number | undefined = model?.max_frames;
+  void [saved, maxFrames, model?.preview, model?.control_frames];
+});
+// @ts-expect-error showPreview is a boolean.
+const badPreview: NightmareMobileGenerateVideoOptions = { showPreview: 'yes' };
+void badPreview;

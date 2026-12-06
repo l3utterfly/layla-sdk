@@ -35,7 +35,8 @@ export interface LaylaApiEvent_onNeodragonGenerateVideoProgress {
 /**
  * Nightmare Mobile progress within the current phase. Sampling steps restart
  * for each expert pass; encoding reports frames. Other stages are indeterminate.
- * Preview images and local filesystem paths are not sent across the bridge.
+ * With `show_preview`, sampling events carry each new preview frame as a data
+ * URI; local filesystem paths are never sent across the bridge.
  */
 export interface LaylaApiEvent_onNightmareMobileGenerateVideoProgress {
   event: 'on_nightmaremobile_generate_video_progress';
@@ -48,6 +49,8 @@ export interface LaylaApiEvent_onNightmareMobileGenerateVideoProgress {
     total_steps?: number;
     frame?: number;
     total_frames?: number;
+    /** The latest preview frame as a data URI, on sampling events when `show_preview` is on and a new one is ready. */
+    preview?: string | null;
   };
 }
 

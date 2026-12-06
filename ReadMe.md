@@ -273,19 +273,29 @@ videoElement.src = result.video_data_base64;
 ```
 
 Options also accept `negativePrompt`, `seed` (number or decimal string),
-`imageDataBase64`, `endImageDataBase64`, `denoiseStrength`, and an abort `signal`.
-Image inputs must include their base64 data URI prefixes. The returned seed is a
-decimal string, preserving 64-bit precision.
+`imageDataBase64`, `endImageDataBase64`, `denoiseStrength`, `vaceStrength`,
+`showPreview`, and an abort `signal`. Image inputs must include their base64
+data URI prefixes. The returned seed is a decimal string, preserving 64-bit
+precision.
 
-Each call reads the latest UI-saved `sdcpp.json` and overrides only supplied
-controls. Omitted settings, including saved start/end images, are inherited.
-Model capabilities and UI limits returned by `getModels()` are advisory; the
-host applies basic input validation and lets the engine determine support.
-LoRAs and sampling remain in the saved configuration. Use `width`/`height` and
-`frames`/`fps`; there are no aspect-ratio or duration request options.
+Each call starts from the model's settings saved in Nightmare Mobile (listed as
+`settings` by `getModels()` once a model is downloaded) and overrides only the
+supplied options, for that run only: API runs never change the saved settings.
+The host applies each model's limits from `getModels()`: sizes are rounded to
+`size_multiple` (one side alone is fitted with the saved other side), frames to
+4n + 1 up to `max_frames`, and fps must be 1 through 60. An option that is
+invalid, outside those limits, or that the model cannot use (`vaceStrength`
+without `control_frames`, `showPreview` without `preview`, images a model takes
+none of) is ignored rather than rejected, as are unknown fields; the result's
+`settings` show what was used. An unknown or uninstalled model, an empty prompt
+and malformed image data URIs still reject. LoRAs and sampling remain in the
+saved configuration.
 
-Progress describes phases, sampling passes/steps, and encoded frames. Aborting
-rejects locally while native generation continues. Requires a Layla host build
+Progress describes phases, sampling passes/steps, and encoded frames; with
+`showPreview`, sampling events also carry each new preview frame as a data URI
+(previews slow sampling down). Aborting rejects locally while native generation
+continues. Older Layla builds pass options to the engine unchecked and reject
+`null` values and the `vaceStrength`/`showPreview` options. Requires a Layla host build
 with `nightmaremobile_get_models` and `nightmaremobile_generate_video` support.
 
 ## Ace-Step Models
