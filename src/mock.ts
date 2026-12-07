@@ -38,6 +38,8 @@ import type {
   LaylaApiEvent_onNeodragonGenerateVideoResponse,
   LaylaApiNeodragonGenerateVideo,
   LaylaApiNightmareMobileGenerateVideo,
+  LaylaApiRunAgent,
+  LaylaApiEvent_onRunAgentResponse,
   LaylaApiEvent_onNightmareMobileGetModelsResponse,
   LaylaApiEvent_onNightmareMobileGenerateVideoResponse,
   LaylaApiSendOutOfBandMessage,
@@ -177,6 +179,8 @@ const MOCK_IMAGE_PREVIEW =
 type MockNightmareMobileModel = LaylaApiEvent_onNightmareMobileGetModelsResponse['data'][number];
 type MockNightmareMobileResult = LaylaApiEvent_onNightmareMobileGenerateVideoResponse['data'];
 type MockNightmareMobileProgress = import('./typescript-protocol').LaylaApiEvent_onNightmareMobileGenerateVideoProgress['data'];
+type MockRunAgentResult = LaylaApiEvent_onRunAgentResponse['data'];
+type MockRunAgentProgress = import('./typescript-protocol').LaylaApiEvent_onRunAgentProgress['data'];
 
 type MockNeodragonGenerateVideoResult =
   LaylaApiEvent_onNeodragonGenerateVideoResponse['data'];
@@ -398,6 +402,15 @@ export interface LaylaMockOptions {
     request: LaylaApiNightmareMobileGenerateVideo['data'],
     reportProgress: (progress: MockNightmareMobileProgress) => void,
   ) => MockNightmareMobileResult | Promise<MockNightmareMobileResult>;
+  /**
+   * Handle agents.run() with the native wire payload. Report progress and
+   * return the run's result; throw to simulate a run the host could not start.
+   * The default runs a one-tool agent that echoes `input` as its output.
+   */
+  runAgent?: (
+    request: LaylaApiRunAgent['data'],
+    reportProgress: (progress: MockRunAgentProgress) => void,
+  ) => MockRunAgentResult | Promise<MockRunAgentResult>;
   /**
    * Handle `neodragon.generateVideo(imageDataBase64, prompt, options)` calls.
    * Return the generated MP4 data URI and metadata. Call `reportProgress` to
@@ -1514,6 +1527,36 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
         };
       }
       reply({ event: 'on_nightmaremobile_generate_video_response', data: result });
+    } catch (error) {
+      reply({ event: 'on_error', data: { message: error instanceof Error ? error.message : String(error) } });
+    }
+  }
+
+  async function handleRunAgent(data: LaylaApiRunAgent['data'], id?: string): Promise<void> {
+    const reply = (event: LaylaApiEvent) => emit(id === undefined ? event : { ...event, id });
+    try {
+      await delay(latencyMs);
+      if (shouldError()) throw new Error('Simulated agent run error');
+      const reportProgress = (progress: MockRunAgentProgress) =>
+        reply({ event: 'on_run_agent_progress', data: progress });
+      let result: MockRunAgentResult;
+      if (options.runAgent) {
+        result = await options.runAgent({ ...data }, reportProgress);
+      } else {
+        if ((data.agent_id === undefined) === (data.agent === undefined)) {
+          throw new Error('Give exactly one of agent_id and agent');
+        }
+        const agentId = data.agent_id ?? String(data.agent?.id ?? 'mock-agent');
+        const agentName = data.agent_id ?? String(data.agent?.name ?? 'Mock agent');
+        const step = { run_id: 'mock-run', agent_id: agentId, agent_name: agentName, error: null };
+        const tool = { tool_index: 0, tool_id: 'echo', tool_name: 'Echo' };
+        reportProgress({ ...step, type: 'agent_started', tool_index: null, tool_id: null, tool_name: null, status: 'Starting' });
+        reportProgress({ ...step, ...tool, type: 'tool_started', status: 'Running Echo' });
+        await delay(latencyMs);
+        reportProgress({ ...step, ...tool, type: 'tool_finished', status: 'Finished Echo' });
+        result = { ...step, output: data.input ?? '', img_path: null };
+      }
+      reply({ event: 'on_run_agent_response', data: result });
     } catch (error) {
       reply({ event: 'on_error', data: { message: error instanceof Error ? error.message : String(error) } });
     }
@@ -2925,6 +2968,9 @@ export function installLaylaMock(options: LaylaMockOptions = {}): LaylaMockHandl
           break;
         case 'nightmaremobile_generate_video':
           void handleNightmareMobileGenerateVideo(msg.data, (msg as { id?: string }).id);
+          break;
+        case 'run_agent':
+          void handleRunAgent(msg.data, (msg as { id?: string }).id);
           break;
         case 'get_image_generation_models':
           void handleGetImageGenerationModels();

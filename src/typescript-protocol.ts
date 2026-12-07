@@ -87,15 +87,38 @@ export interface LaylaApiEvent_onAceStepGenerateProgress {
   };
 }
 
+/**
+ * Progress of a `run_agent` request: one event as the agent starts, and one each time a tool
+ * starts, reports a status line, or finishes. `status` is always readable text for the step.
+ */
+export interface LaylaApiEvent_onRunAgentProgress {
+  event: 'on_run_agent_progress';
+  data: {
+    run_id: string;
+    agent_id: string;
+    agent_name: string;
+    type: 'agent_started' | 'tool_started' | 'tool_progress' | 'tool_finished';
+    /** Position of the tool in the agent's pipeline (0-based); null for `agent_started`. */
+    tool_index: number | null;
+    tool_id: string | null;
+    tool_name: string | null;
+    status: string;
+    /** Why the tool failed; null unless a `tool_finished` reports a failure. */
+    error: string | null;
+  };
+}
+
 export type TypescriptApiEvent =
   | LaylaApiEvent_onMsg
   | LaylaApiEvent_onGenerateImageProgress
   | LaylaApiEvent_onNeodragonGenerateVideoProgress
   | LaylaApiEvent_onNightmareMobileGenerateVideoProgress
-  | LaylaApiEvent_onAceStepGenerateProgress;
+  | LaylaApiEvent_onAceStepGenerateProgress
+  | LaylaApiEvent_onRunAgentProgress;
 
 export const isTypescriptApiEvent = (event: { event: string }): event is TypescriptApiEvent =>
   event.event === 'on_message' ||
+  event.event === 'on_run_agent_progress' ||
   event.event === 'on_generate_image_progress' ||
   event.event === 'on_neodragon_generate_video_progress' ||
   event.event === 'on_nightmaremobile_generate_video_progress' ||

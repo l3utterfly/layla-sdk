@@ -21,6 +21,7 @@ import { Contextual } from './resources/contextual';
 import { BackgroundAudio } from './resources/background-audio';
 import { DB } from './resources/db';
 import { Cloud } from './resources/cloud';
+import { Agents } from './resources/agents';
 
 export interface LaylaSDKOptions {
   /** Reserved for future use (e.g. default model). */
@@ -44,6 +45,7 @@ export class LaylaSDK {
   readonly backgroundAudio = new BackgroundAudio();
   readonly db = new DB();
   readonly cloud = new Cloud();
+  readonly agents = new Agents();
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   constructor(_options: LaylaSDKOptions = {}) {}

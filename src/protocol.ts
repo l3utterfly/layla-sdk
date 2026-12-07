@@ -1124,6 +1124,32 @@ export interface LaylaApiExecuteSql {
 }
 
 /**
+ * Ask the host to run one of its agents and hand back what it produced. The agent runs on the
+ * host, with the host's tools, browser and files; the caller only waits for the result.
+ *
+ * Give exactly one of `agent_id` (an agent saved on the host, or one of its built-in agents) and
+ * `agent` (a whole agent definition, in the format the Agents app exports). The agent's triggers
+ * play no part: the request itself is what runs it.
+ *
+ * `input` is the text the agent's first tool reads as its input. `params` are the arguments of the
+ * agent's tools, by name, as a model would supply them in a tool call. An agent that lets the AI
+ * choose a tool's inputs must be given `params`, as there is no model to ask.
+ *
+ * While it runs the host emits `on_run_agent_progress` events (TypeScript callers only). It ends
+ * with `on_run_agent_response`, or with `on_error` when the agent could not be started or the run
+ * was stopped on the host.
+ */
+export interface LaylaApiRunAgent {
+  cmd: 'run_agent';
+  data: {
+    agent_id?: string;
+    agent?: Record<string, unknown>;
+    input?: string;
+    params?: Record<string, unknown>;
+  };
+}
+
+/**
  * List all built-in ACE-Step model bundles, including ones not yet downloaded,
  * plus complete user-imported bundles. No pagination or additional data is needed.
  * The host responds with `on_ace_step_get_models_response`, or `on_error` if
@@ -1474,6 +1500,7 @@ export type BaseApiRequest =
   | LaylaApiSTTStartListening
   | LaylaApiSTTStopListening
   | LaylaApiExecuteSql
+  | LaylaApiRunAgent
   | LaylaApiAceStepGetModels
   | LaylaApiAceStepGenerate
   | LaylaApiAceStepLm
@@ -2155,6 +2182,25 @@ export interface LaylaApiEvent_onSTTListeningStopped {
  * The `rowsAffected` field indicates the number of rows changed by an INSERT/UPDATE/DELETE operation.
  * The `insertId` field provides the row ID of the last inserted row (0 when not applicable).
  */
+/**
+ * The result of a `run_agent` request. A run whose tool failed still ends here, with `error` set
+ * and `output` holding what the failing step reported.
+ */
+export interface LaylaApiEvent_onRunAgentResponse {
+  event: 'on_run_agent_response';
+  data: {
+    run_id: string;
+    agent_id: string;
+    agent_name: string;
+    /** The last tool's output. */
+    output: string;
+    /** The failure that stopped the agent, or null when every tool that ran succeeded. */
+    error: string | null;
+    /** Absolute path on the host of an image the agent produced, or null. */
+    img_path: string | null;
+  };
+}
+
 export interface LaylaApiEvent_onExecuteSqlResponse {
   event: 'on_execute_sql_response';
   data: {
@@ -2373,6 +2419,7 @@ export type BaseApiEvent =
   | LaylaApiEvent_onSTTSpeechRecognized
   | LaylaApiEvent_onSTTListeningStopped
   | LaylaApiEvent_onExecuteSqlResponse
+  | LaylaApiEvent_onRunAgentResponse
   | LaylaApiAceStepGetModelsResponse
   | LaylaApiEvent_onAceStepGenerateResponse
   | LaylaApiEvent_onAceStepLmResponse

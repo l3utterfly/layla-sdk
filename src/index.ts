@@ -91,6 +91,7 @@ export type {
   LaylaApiSTTStartListening,
   LaylaApiSTTStopListening,
   LaylaApiExecuteSql,
+  LaylaApiRunAgent,
   LaylaApiAceStepGetModels,
   LaylaApiAceStepGenerate,
   LaylaApiAceStepRequest,
@@ -160,6 +161,7 @@ export type {
   LaylaApiEvent_onSTTSpeechRecognized,
   LaylaApiEvent_onSTTListeningStopped,
   LaylaApiEvent_onExecuteSqlResponse,
+  LaylaApiEvent_onRunAgentResponse,
   LaylaApiAceStepGetModelsResponse,
   LaylaApiEvent_onAceStepGenerateResponse,
   LaylaApiEvent_onAceStepLmResponse,
@@ -182,6 +184,7 @@ export type {
   LaylaApiEvent_onNeodragonGenerateVideoProgress,
   LaylaApiEvent_onNightmareMobileGenerateVideoProgress,
   LaylaApiEvent_onAceStepGenerateProgress,
+  LaylaApiEvent_onRunAgentProgress,
 } from './typescript-protocol';
 
 // Errors.
@@ -332,6 +335,16 @@ export type { ExecuteSqlResult } from './resources/db';
 // Layla Cloud resource surface.
 export { Cloud } from './resources/cloud';
 export type { CloudLoginResult } from './resources/cloud';
+
+// Agents surface.
+export { Agents } from './resources/agents';
+export type {
+  AgentDefinition,
+  AgentRunProgress,
+  AgentRunProgressListener,
+  AgentRunResult,
+  RunAgentOptions,
+} from './resources/agents';
 
 // Contextual mini-app surface.
 export { Contextual } from './resources/contextual';

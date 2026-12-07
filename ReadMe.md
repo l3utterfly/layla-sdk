@@ -6,7 +6,7 @@
       <img src="assets/layla.png" alt="Layla butterfly logo" width="160">
     </td>
     <td>
-      The Layla SDK project provides the public TypeScript SDK for building custom Layla mini-apps. Mini-apps run inside Layla's WebView and can use <code>@layla-network/sdk</code> to talk to Layla app host through an OpenAI-shaped API for chat, tool calling, multimodal image input, streaming responses, contextual character-chat state and events, out-of-band side questions about the current chat, inference engine selection, scheduled chat messages and mini-app notifications, characters, character images, personas, memories, TTS playback and audio-file generation, speech-to-text microphone input, background audio playback, image generation, still-image-to-video generation with NeoDragon, WAN video generation with Nightmare Mobile, music generation with the Ace-Step model (the one-call pipeline plus its raw passes), a private per-mini-app sqlite database, private file utilities, Layla Cloud sign-in, and local development mocks.
+      The Layla SDK project provides the public TypeScript SDK for building custom Layla mini-apps. Mini-apps run inside Layla's WebView and can use <code>@layla-network/sdk</code> to talk to Layla app host through an OpenAI-shaped API for chat, tool calling, multimodal image input, streaming responses, contextual character-chat state and events, out-of-band side questions about the current chat, inference engine selection, scheduled chat messages and mini-app notifications, characters, character images, personas, memories, TTS playback and audio-file generation, speech-to-text microphone input, background audio playback, image generation, still-image-to-video generation with NeoDragon, WAN video generation with Nightmare Mobile, music generation with the Ace-Step model (the one-call pipeline plus its raw passes), a private per-mini-app sqlite database, private file utilities, Layla Cloud sign-in, running Layla agents, and local development mocks.
     </td>
   </tr>
 </table>
@@ -343,6 +343,39 @@ logs in; it resolves with `null` when they decline. Call Layla Cloud HTTP APIs
 with ordinary `fetch` and the token as the Bearer header — the SDK does not
 proxy them.
 
+## Agents
+
+Run one of Layla's agents and get back what it produced. The agent runs on the
+host, with the host's tools, browser and files; the mini-app only waits for the
+result. Pass the id of an agent saved in Layla (or a built-in agent), or a whole
+agent definition in the format the Agents app exports:
+
+```ts
+const run = await layla.agents.run('my-summariser', {
+  input: articleText,
+  onProgress: ({ type, tool_name, status }) => console.log(type, tool_name, status),
+});
+
+if (run.error) console.warn(`${run.agent_name} failed: ${run.error}`);
+show(run.output);
+```
+
+`input` is the text the agent's first tool reads. `params` supplies the
+arguments of the agent's tools, by name, as a model would in a tool call; an
+agent that lets the AI choose a tool's inputs must be given `params`, since there
+is no model to ask. The agent's triggers play no part: the call itself runs it.
+
+A run whose tool failed still resolves, with `error` set and `output` holding
+what the failing step reported; `img_path` is the host path of an image the
+agent produced, or `null`. The call rejects when the agent cannot be started,
+needs a model, was refused or stopped on the host, or the host cannot run
+agents. Layla may ask the user before each run, so the call can stay pending
+until they answer.
+
+Runs are queued and go one at a time. Aborting with `signal` rejects locally,
+but the run itself continues on the host until it ends or the mini-app closes,
+and the next queued run waits for it.
+
 ## Decision Models
 
 Decision models are small, fast on-device models that answer questions about a
@@ -447,6 +480,7 @@ The SDK talks to whatever Layla app it finds itself in, and takes the richest ro
 | Setting a character's background or chat background on its own (`background_image`, `chat_background_image` extensions) | A Layla host build that maps each image extension to its own field. Older builds ignore those two and set the portrait and both backgrounds from `image` |
 | Decision models (`layla.classifier.decision`) | A Layla host build implementing `get_decision_model_status` and `make_decision`, with a decision model installed (the Decision Models mini-app), and an SDK release exposing `layla.classifier.decision` |
 | Unloading models (`layla.utils.unloadModel`) | A Layla host build implementing `unload_model`, and an SDK release exposing `layla.utils.unloadModel`. Older builds reject the call |
+| Running agents (`layla.agents.run`) | A Layla host build implementing `run_agent`, and an SDK release exposing `layla.agents`. Older builds reject the call |
 | Deleting memories (`layla.memories.delete`) | A Layla host build implementing `delete_memories`, and an SDK release exposing `layla.memories.delete`. Older builds reject the call |
 | Everything else — chat, streaming, one image per message, characters, memories, TTS, images, music, database, files | Any supported Layla version |
 
