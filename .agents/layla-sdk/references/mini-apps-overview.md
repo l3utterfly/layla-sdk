@@ -150,6 +150,7 @@ The SDK exposes this as higher-level APIs such as:
 - `layla.images.suggestTags(...)` — ranked prompt autocomplete using the native picker engine
 - `layla.neodragon.generateVideo(...)`
 - `layla.nightmareMobile.getModels()` / `generateVideo(...)`
+- `layla.agents.run(...)` — run a saved agent or an agent definition on the host
 
 ## Runtime Expectations
 

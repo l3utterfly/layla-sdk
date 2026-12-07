@@ -136,6 +136,10 @@ import LaylaSDK, {
   type AceStepVaeOptions,
   type AceStepVaeResult,
   type CloudLoginResult,
+  type AgentDefinition,
+  type AgentRunProgress,
+  type AgentRunResult,
+  type RunAgentOptions,
   type MemoryListOptions,
   type ReadFileResult,
   type SaveFileResult,
@@ -1418,6 +1422,86 @@ await layla.cloud.login({ signal: controller.signal });
 
 Aborting stops the mini-app waiting; it does not close a login the host has
 already put in front of the user.
+
+## Agents
+
+The `layla.agents` surface runs Layla's agents on the host. The agent uses the
+host's tools, browser and files; the mini-app sends the request and waits for
+the result.
+
+### `layla.agents.run(agent, options?)`
+
+```ts
+run(
+  agent: string | AgentDefinition,
+  options?: RunAgentOptions,
+): Promise<AgentRunResult>;
+
+type AgentDefinition = Record<string, unknown>;
+
+interface RunAgentOptions extends RequestOptions {
+  /** The text the agent's first tool reads as its input. */
+  input?: string;
+  /** Arguments of the agent's tools, by name, as a model would supply them. */
+  params?: Record<string, unknown>;
+  onProgress?: (progress: AgentRunProgress) => void;
+}
+```
+
+Pass a string to run an agent saved in Layla (or a built-in agent) by id, or an
+object to run a whole agent definition: the JSON the Agents app exports for an
+agent, parsed. An empty id or a value that is neither rejects with `LaylaError`
+without contacting the host. The agent's triggers play no part: this call is
+what runs it.
+
+```ts
+const run: AgentRunResult = await layla.agents.run('my-summariser', {
+  input: articleText,
+  params: { length: 'short' },
+  onProgress: (progress: AgentRunProgress) => console.log(progress.type, progress.status),
+});
+
+if (run.error) {
+  showError(`${run.agent_name} failed: ${run.error}`);
+} else {
+  showResult(run.output);
+}
+```
+
+`params` are the arguments of the agent's tools, by name, as a model would
+supply them in a tool call. An agent that lets the AI choose a tool's inputs
+must be given them, since there is no model to ask; without them that run
+rejects.
+
+The promise resolves with the run's result once the host emits
+`on_run_agent_response`. A run whose tool failed still resolves, with `error`
+set and `output` holding what the failing step reported. It rejects with
+`LaylaError` when the host emits `on_error`: the agent could not be started,
+needs a model, was refused by the user or stopped on the host, or the host
+cannot run agents from where the mini-app is running (a background `task.js`,
+for example). Older Layla builds reject the unknown command. Layla may ask the
+user to allow each run before it starts, so the call can stay pending until
+they answer.
+
+Progress arrives as `on_run_agent_progress` events: one `agent_started`, then
+`tool_started`, any number of `tool_progress`, and `tool_finished` for each tool
+in the agent's pipeline. `tool_index` is the tool's 0-based position (`null` for
+`agent_started`), `status` is always readable text, and `error` is set only on
+a `tool_finished` that reports a failure. A throwing `onProgress` does not stop
+the run.
+
+Runs queue and go one at a time. Aborting rejects with `LaylaAbortError` at
+once, but there is no command to stop a single run on the host: it continues
+until it ends or the mini-app closes, and the next queued run waits for it.
+
+```ts
+await layla.agents.run('my-summariser', { input, signal: controller.signal });
+```
+
+Wire contract: the SDK sends `{ cmd: 'run_agent', data: { agent_id } }` (or
+`{ agent }` for a definition), plus `input` and `params` when given. The host
+answers with `on_run_agent_progress` events and then
+`{ event: 'on_run_agent_response', data: AgentRunResult }`, or `on_error`.
 
 ## `layla.classifier.getSentiment(text, options?)`
 
@@ -2951,6 +3035,31 @@ is omitted, the mock replies with a canned placeholder token
 `null` from the handler to exercise the declined-login path, or return a token
 after a delay of your own to exercise the waiting state.
 
+Run agents against the mock:
+
+```ts
+installLaylaMock({
+  runAgent: async (request, reportProgress) => {
+    reportProgress({
+      run_id: 'run-1', agent_id: request.agent_id ?? 'inline', agent_name: 'Summariser',
+      type: 'tool_started', tool_index: 0, tool_id: 'llm', tool_name: 'LLM',
+      status: 'Summarising', error: null,
+    });
+    return {
+      run_id: 'run-1', agent_id: request.agent_id ?? 'inline', agent_name: 'Summariser',
+      output: 'A short summary.', error: null, img_path: null,
+    };
+  },
+});
+```
+
+The handler receives the native `run_agent` data (`agent_id` or `agent`, plus
+`input` and `params`) and a `reportProgress` function, and may be async. Throw
+from it to simulate a run the host could not start; the mock emits `on_error`
+with the thrown message. When omitted, the mock runs a one-tool agent that
+reports `agent_started`, `tool_started` and `tool_finished` and returns `input`
+as its `output`.
+
 Answer out-of-band messages:
 
 ```ts
@@ -3796,6 +3905,45 @@ type CancelScheduledNotificationResult = { id: string };
 type CloudLoginResult = string | null;
 ```
 
+### Agents
+
+```ts
+/** A whole agent definition, in the format the Agents app exports. */
+type AgentDefinition = Record<string, unknown>;
+
+type AgentRunResult = {
+  run_id: string;
+  agent_id: string;
+  agent_name: string;
+  /** The last tool's output. */
+  output: string;
+  /** The failure that stopped the agent, or null when every tool that ran succeeded. */
+  error: string | null;
+  /** Absolute path on the host of an image the agent produced, or null. */
+  img_path: string | null;
+};
+
+type AgentRunProgress = {
+  run_id: string;
+  agent_id: string;
+  agent_name: string;
+  type: 'agent_started' | 'tool_started' | 'tool_progress' | 'tool_finished';
+  /** Position of the tool in the agent's pipeline (0-based); null for `agent_started`. */
+  tool_index: number | null;
+  tool_id: string | null;
+  tool_name: string | null;
+  status: string;
+  /** Why the tool failed; null unless a `tool_finished` reports a failure. */
+  error: string | null;
+};
+
+type AgentRunProgressListener = (progress: AgentRunProgress) => void;
+```
+
+`RunAgentOptions` is documented above. These types, the `Agents` resource
+class, `LaylaApiRunAgent`, `LaylaApiEvent_onRunAgentResponse` and
+`LaylaApiEvent_onRunAgentProgress` are exported from the package root.
+
 ### Contextual chat events
 
 ```ts
@@ -3986,6 +4134,7 @@ of truth for current signatures:
 - `src/resources/stt.ts`
 - `src/resources/db.ts`
 - `src/resources/cloud.ts`
+- `src/resources/agents.ts`
 - `src/resources/background-audio.ts`
 - `src/resources/contextual.ts`
 - `src/resources/utils.ts`

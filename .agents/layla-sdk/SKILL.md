@@ -1,6 +1,6 @@
 ---
 name: layla-sdk
-description: Use @layla-network/sdk when building or debugging third-party Layla mini-apps, WebView integrations, or task.js background scripts. Covers the public TypeScript client for chat, contextual events and out-of-band side questions, characters, scheduled chat and notifications, image/video/music media generation, memories and personas, private sqlite and files, Layla Cloud sign-in, local mocks, errors, and runtime packaging.
+description: Use @layla-network/sdk when building or debugging third-party Layla mini-apps, WebView integrations, or task.js background scripts. Covers the public TypeScript client for chat, contextual events and out-of-band side questions, characters, scheduled chat and notifications, image/video/music media generation, memories and personas, private sqlite and files, Layla Cloud sign-in, running Layla agents, local mocks, errors, and runtime packaging.
 ---
 
 # Layla SDK
@@ -65,6 +65,8 @@ import LaylaSDK, {
   type NightmareMobileProgress,
   type ExecuteSqlResult,
   type CloudLoginResult,
+  type AgentRunProgress,
+  type AgentRunResult,
   type STTSpeechRecognizedListener,
   type BackgroundAudioTrack,
   type BackgroundAudioStatusListener,
@@ -155,6 +157,7 @@ await layla.backgroundAudio.skip();
 await layla.backgroundAudio.stop();
 await layla.db.executeSql(query, params);
 await layla.cloud.login();
+await layla.agents.run(agentIdOrDefinition, { input, params });
 await layla.utils.saveFile(filename, contentBase64, share);
 await layla.utils.readFile(filename);
 await layla.utils.listDir(path);
@@ -863,6 +866,49 @@ since the host may have refreshed or dropped the session.
 For local testing, the browser mock replies with a canned placeholder token.
 Pass a `cloudLogin` handler to `installLaylaMock(...)` to return your own token,
 or `null` to exercise the declined-login path.
+
+## Agents
+
+Use `layla.agents.run(agent, options?)` to run one of Layla's agents and get
+back what it produced. The agent runs on the host, with the host's tools,
+browser and files; the mini-app only waits for the result. Pass the id of an
+agent saved in Layla (or a built-in agent), or a whole agent definition object:
+the JSON the Agents app exports for an agent, parsed. The agent's triggers play
+no part: the call itself runs it.
+
+```ts
+const run: AgentRunResult = await layla.agents.run('my-summariser', {
+  input: articleText,
+  onProgress: ({ type, tool_name, status }: AgentRunProgress) =>
+    setStatus(tool_name ? `${tool_name}: ${status}` : status),
+});
+
+if (run.error) showError(`${run.agent_name} failed: ${run.error}`);
+else showResult(run.output);
+```
+
+`input` is the text the agent's first tool reads. `params` supplies the
+arguments of the agent's tools, by name, as a model would in a tool call; an
+agent that lets the AI choose a tool's inputs must be given `params`, since
+there is no model to ask.
+
+A run whose tool failed still resolves, with `error` set and `output` holding
+what the failing step reported; `img_path` is the host path of an image the
+agent produced, or `null`. The call rejects when the agent cannot be started,
+needs a model, was refused or stopped on the host, or the host cannot run
+agents. Layla may ask the user to allow each run first, so the call can stay
+pending until they answer — show a waiting state, not a short timeout.
+
+Progress reports `agent_started`, then `tool_started`, `tool_progress` and
+`tool_finished` for each tool, with `tool_index`, `tool_name` and a readable
+`status`. Runs queue and go one at a time. Aborting with `signal` rejects
+locally, but the run continues on the host until it ends or the mini-app
+closes, and the next queued run waits for it. Older Layla builds reject the
+call.
+
+The browser mock runs a one-tool agent that echoes `input` as its output. Pass a
+`runAgent(request, reportProgress)` handler to `installLaylaMock(...)` to return
+your own result, or throw from it to simulate a run the host could not start.
 
 ## Sentiment
 
@@ -1609,7 +1655,8 @@ device-interaction flows (TTS playback, speech-to-text, background audio, and
 background task. Do not rely on
 long-lived event subscriptions such as `layla.contextual.on(...)` — the run
 ends when the script's completion value settles, so listeners do not outlive
-the script.
+the script. Do not call `layla.agents.run(...)` from a task: current Layla
+builds cannot run agents from a background task and reject the call.
 
 ### Example
 
