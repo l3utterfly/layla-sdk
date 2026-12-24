@@ -496,6 +496,8 @@ This SDK contains an agent skill that can be imported into other agents to enabl
 
 An agent skill bundle is generated on every release: https://github.com/l3utterfly/layla-sdk/releases?q=agent+skill&expanded=true
 
+The same files ship in the npm package under `dist/skill`, so tools can load the skill for an exact SDK version from a CDN, for example `https://cdn.jsdelivr.net/npm/@layla-network/sdk@<version>/dist/skill/SKILL.md`.
+
 Download the zip file for the latest skill release and import it into your agent to get started. The skill includes example prompts and tool calls to help your agent learn how to use the SDK.
 
 Example prompt with Claude Code:

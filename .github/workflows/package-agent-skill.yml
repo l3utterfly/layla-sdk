@@ -7,6 +7,7 @@ on:
     paths:
       - '.agents/layla-sdk/**'
       - 'src/**'
+      - 'scripts/**'
       - 'package.json'
       - 'package-lock.json'
       - 'tsconfig.json'
@@ -46,9 +47,10 @@ jobs:
 
       # The skill ships the generated declarations as references/types.d.ts so
       # agents read real type definitions instead of guessing object shapes.
-      # They are built here and staged into the zip; no generated copy is
-      # committed to .agents/, so it can never go stale against src/.
-      - name: Build SDK declarations
+      # The build stages them with the rest of the skill in dist/skill, the same
+      # folder the npm package ships; no generated copy is committed to .agents/,
+      # so it can never go stale against src/.
+      - name: Build SDK and stage skill
         run: npm run build
 
       - name: Stage skill
@@ -57,8 +59,7 @@ jobs:
           STAGE="$RUNNER_TEMP/layla-sdk-agent-skill"
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
-          cp -R .agents/layla-sdk "$STAGE/layla-sdk"
-          cp dist/index.d.ts "$STAGE/layla-sdk/references/types.d.ts"
+          cp -R dist/skill "$STAGE/layla-sdk"
           echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
 
       - name: Validate staged skill

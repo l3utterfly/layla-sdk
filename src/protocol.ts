@@ -167,6 +167,7 @@ export type LaylaTavernCardExtensions = {
   background_image?: string; // Base64-encoded character background (data URI). Sets only the background.
   chat_background_image?: string; // Base64-encoded chat background (data URI). Sets only the chat background.
   imageUrl?: string; // Remote URL to download the character image from.
+  alias?: string; // Display name shown in character selection and the drawer instead of `name`. Never used in prompts; the chat screen still shows `name`.
 }
 
 /**
